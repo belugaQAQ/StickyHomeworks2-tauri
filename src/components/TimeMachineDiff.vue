@@ -63,6 +63,10 @@ function markerLabel(kind: DiffLineKind): string | undefined {
   <div class="time-machine-diff">
     <p v-if="blocks.length === 0" class="time-machine-diff__empty">与当前数据一致</p>
     <template v-else>
+      <div class="time-machine-diff__legend" aria-hidden="true">
+        <span class="time-machine-diff__legend-item time-machine-diff__legend-item--remove">− 将从当前移除</span>
+        <span class="time-machine-diff__legend-item time-machine-diff__legend-item--add">+ 将从快照恢复</span>
+      </div>
       <section v-for="block in blocks" :key="block.key" class="time-machine-diff__section">
         <m3e-heading v-if="block.title" variant="title" size="medium" level="4">{{ block.title }}</m3e-heading>
         <div class="time-machine-diff__lines">

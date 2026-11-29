@@ -31,6 +31,7 @@ const selectedTags = ref<string[]>([]);
 const selectedDateStart = ref<Date | null>(null);
 const selectedDateEnd = ref<Date | null>(null);
 const isLoading = ref(false);
+const isDetailLoading = ref(false);
 const listError = ref("");
 const selectedId = ref<string | null>(null);
 const detail = ref<SnapshotDetail | null>(null);
@@ -440,21 +441,30 @@ async function refresh() {
 async function select(id: string) {
   if (isRestoring.value) return;
   const requestId = ++detailRequestId;
+  const previousId = selectedId.value;
+  paneDirection.value = "forward";
+  selectedId.value = id;
+  isDetailLoading.value = true;
   try {
     const result = await readSnapshot(id);
     if (requestId !== detailRequestId) return;
-    paneDirection.value = "forward";
     detail.value = result;
-    selectedId.value = id;
   } catch (error) {
     if (requestId !== detailRequestId) return;
+    selectedId.value = detail.value?.summary.id ?? previousId;
     M3eSnackbar.open("读取快照失败，它可能已被清理。");
     await logWarn("time-machine.read.failure", error instanceof Error ? error.message : String(error));
     await refresh();
+  } finally {
+    if (requestId === detailRequestId) {
+      isDetailLoading.value = false;
+    }
   }
 }
 
 function backToList() {
+  detailRequestId += 1;
+  isDetailLoading.value = false;
   paneDirection.value = "back";
   selectedId.value = null;
   detail.value = null;
@@ -560,7 +570,8 @@ onUnmounted(() => {
                   <label slot="label" for="time-machine-subjects-select">科目（须全部包含）</label>
                   <m3e-select
                     id="time-machine-subjects-select"
-                    :multi.prop="true"
+                    multi
+                    .value="selectedSubjects"
                     aria-multiselectable="true"
                     @change="handleSubjectsChange"
                   >
@@ -579,7 +590,8 @@ onUnmounted(() => {
                   <label slot="label" for="time-machine-tags-select">标签（须全部包含）</label>
                   <m3e-select
                     id="time-machine-tags-select"
-                    :multi.prop="true"
+                    multi
+                    .value="selectedTags"
                     aria-multiselectable="true"
                     @change="handleTagsChange"
                   >
@@ -596,12 +608,7 @@ onUnmounted(() => {
 
                 <m3e-form-field variant="outlined" class="time-machine__select-field">
                   <label slot="label" for="time-machine-date-trigger">快照日期范围</label>
-                  <input
-                    id="time-machine-date-trigger"
-                    readonly
-                    :value="dateRangeDisplayText"
-                    placeholder="全部日期"
-                  />
+                  <input id="time-machine-date-trigger" readonly :value="dateRangeDisplayText" placeholder="全部日期" />
                   <m3e-icon-button slot="suffix" aria-label="选择日期范围">
                     <m3e-icon name="calendar_today"></m3e-icon>
                     <m3e-datepicker-toggle for="time-machine-date-picker"></m3e-datepicker-toggle>
@@ -615,21 +622,25 @@ onUnmounted(() => {
             <m3e-datepicker
               id="time-machine-date-picker"
               for="time-machine-date-trigger"
-              :range.prop="true"
-              :clearable.prop="true"
+              variant="auto"
+              range
+              clearable
               clear-label="清除"
               confirm-label="确定"
               dismiss-label="取消"
               label="选择快照日期范围"
-              :range-start.prop="selectedDateStart"
-              :range-end.prop="selectedDateEnd"
+              .rangeStart="selectedDateStart"
+              .rangeEnd="selectedDateEnd"
               .blackoutDates="isBlackoutDate"
               @change="handleDateRangeChange"
             ></m3e-datepicker>
-            <p v-if="listError" class="time-machine__error" role="alert">
-              {{ listError }}
-              <m3e-button variant="text" @click="refresh">重试</m3e-button>
-            </p>
+            <m3e-callout v-if="listError" variant="error" shape="square" role="alert" class="time-machine__callout">
+              <m3e-icon slot="icon" name="error"></m3e-icon>
+              <div class="time-machine__callout-row">
+                <span>{{ listError }}</span>
+                <m3e-button variant="text" @click="refresh">重试</m3e-button>
+              </div>
+            </m3e-callout>
             <div v-if="isLoading" class="time-machine__loading">
               <m3e-loading-indicator></m3e-loading-indicator>
             </div>
@@ -660,11 +671,10 @@ onUnmounted(() => {
                     <span slot="supporting-text">
                       <span>{{ snapshotSourceLabel(snapshot.source) }} · {{ snapshot.homeworkCount }} 条作业</span>
                       <span v-if="matchSegmentsById.get(snapshot.id)" class="time-machine__match-snippet">
-                        命中：<template v-for="(seg, segIndex) in matchSegmentsById.get(snapshot.id)" :key="segIndex"><mark
-                            v-if="seg.hit"
-                            class="time-machine__match-mark"
-                            >{{ seg.text }}</mark
-                          ><template v-else>{{ seg.text }}</template></template>
+                        命中：<template v-for="(seg, segIndex) in matchSegmentsById.get(snapshot.id)" :key="segIndex"
+                          ><mark v-if="seg.hit" class="time-machine__match-mark">{{ seg.text }}</mark
+                          ><template v-else>{{ seg.text }}</template></template
+                        >
                       </span>
                     </span>
                   </m3e-list-action>
@@ -676,7 +686,10 @@ onUnmounted(() => {
 
         <div v-if="showDetailPane && isSupported" class="time-machine__pane time-machine__pane--detail">
           <Transition name="time-machine-detail" mode="out-in">
-            <div :key="displayedDetail?.summary.id ?? 'empty'" class="time-machine__detail-content">
+            <div
+              :key="isDetailLoading && !lockedDetail ? 'loading' : (displayedDetail?.summary.id ?? 'empty')"
+              class="time-machine__detail-content"
+            >
               <header class="time-machine__detail-header">
                 <m3e-icon-button v-if="!dualPane" aria-label="返回列表" title="返回列表" @click="backToList">
                   <m3e-icon name="arrow_back"></m3e-icon>
@@ -684,17 +697,19 @@ onUnmounted(() => {
                 <div class="time-machine__detail-title">
                   <m3e-heading variant="title" size="large" level="2">
                     {{
-                      displayedDetail
-                        ? formatSnapshotTime(displayedDetail.summary.createdAt, true)
-                        : "选择一个时间点查看"
+                      isDetailLoading && !lockedDetail
+                        ? "正在读取快照…"
+                        : displayedDetail
+                          ? formatSnapshotTime(displayedDetail.summary.createdAt, true)
+                          : "选择一个时间点查看"
                     }}
                   </m3e-heading>
-                  <p v-if="displayedDetail" class="time-machine__detail-meta">
+                  <p v-if="displayedDetail && !(isDetailLoading && !lockedDetail)" class="time-machine__detail-meta">
                     {{ snapshotSourceLabel(displayedDetail.summary.source) }}
                     <span v-if="isFrozen"> · 请先解除作业冻结后再恢复</span>
                   </p>
                 </div>
-                <div v-if="displayedDetail" class="time-machine__detail-actions">
+                <div v-if="displayedDetail && !(isDetailLoading && !lockedDetail)" class="time-machine__detail-actions">
                   <m3e-button
                     variant="filled"
                     aria-label="恢复到这个时间点"
@@ -707,7 +722,11 @@ onUnmounted(() => {
                 </div>
               </header>
 
-              <div v-if="!displayedDetail" class="time-machine__empty">
+              <div v-if="isDetailLoading && !lockedDetail" class="time-machine__loading">
+                <m3e-loading-indicator></m3e-loading-indicator>
+              </div>
+
+              <div v-else-if="!displayedDetail" class="time-machine__empty">
                 <m3e-icon name="history"></m3e-icon>
                 <p>从左侧选择一个时间点，查看它和当前数据的差异。</p>
               </div>
@@ -720,14 +739,14 @@ onUnmounted(() => {
                 </div>
 
                 <m3e-tabs class="time-machine__tabs" variant="primary" stretch>
-                  <m3e-tab for="time-machine-content" selected id="tab2">
+                  <m3e-tab for="time-machine-content" selected id="time-machine-tab-content">
                     <m3e-icon slot="icon" name="article"></m3e-icon>快照内容
                   </m3e-tab>
-                  <m3e-tooltip for="tab2">该备份的数据</m3e-tooltip>
-                  <m3e-tab for="time-machine-diff" id="tab1">
+                  <m3e-tooltip for="time-machine-tab-content">该备份的数据</m3e-tooltip>
+                  <m3e-tab for="time-machine-diff" id="time-machine-tab-diff">
                     <m3e-icon slot="icon" name="difference"></m3e-icon>恢复差异
                   </m3e-tab>
-                  <m3e-tooltip for="tab1">该备份与您当前数据的差异</m3e-tooltip>
+                  <m3e-tooltip for="time-machine-tab-diff">该备份与您当前数据的差异</m3e-tooltip>
                   <m3e-tab-panel id="time-machine-content">
                     <div class="time-machine__panel-body">
                       <div v-if="contentGroups.length === 0" class="time-machine__empty">
@@ -784,14 +803,17 @@ onUnmounted(() => {
       <p>最近 3 天的备份<b>全部保留</b>；再往前一个月内，每天只保留最后 5 份，一年内每天只保留 1 份，超过一年删除</p>
       <p>选择一条记录可以看到备份与当前作业数据的差异，也可以选择恢复到那个时间点；恢复前同样会备份当前状态</p>
       <div slot="actions" end>
-        <m3e-button variant="filled" class="time-machine__intro-confirm" @click="closeIntro">知道了</m3e-button>
+        <m3e-button variant="filled" @click="closeIntro">知道了</m3e-button>
       </div>
     </m3e-dialog>
 
     <m3e-dialog ref="confirmDialog" alert disable-close>
       <m3e-heading slot="header" variant="headline" size="small" level="2">恢复到这个时间点？</m3e-heading>
       当前的作业、科目和标签会被替换。恢复前会保存当前状态，其他设置不变。恢复成功后今天不再自动清理过期作业。
-      <p v-if="restoreError" class="time-machine__error" role="alert">{{ restoreError }}</p>
+      <m3e-callout v-if="restoreError" variant="error" shape="square" role="alert" class="time-machine__callout">
+        <m3e-icon slot="icon" name="error"></m3e-icon>
+        <span>{{ restoreError }}</span>
+      </m3e-callout>
       <div slot="actions" end>
         <m3e-button variant="text" :disabled="isRestoring" @click="closeConfirm">取消</m3e-button>
         <m3e-button variant="filled" :disabled="isRestoring" @click="confirmRestore">恢复</m3e-button>

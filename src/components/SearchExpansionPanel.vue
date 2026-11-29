@@ -236,7 +236,10 @@ function handleTransitionEnd(event: TransitionEvent) {
 .search-expansion--open {
   border-radius: 1.25rem;
   background: var(--_open-container-color);
-  box-shadow: 0 4px 16px rgba(0, 0, 0, 0.12);
+  box-shadow: var(
+    --md-sys-elevation-level2,
+    0 2px 6px 2px color-mix(in srgb, var(--md-sys-color-shadow, currentColor) 12%, transparent)
+  );
 }
 
 .search-expansion--disabled {
