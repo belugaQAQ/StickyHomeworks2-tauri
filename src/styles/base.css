@@ -112,6 +112,7 @@ m3e-snackbar {
 
 * {
   box-sizing: border-box;
+  overscroll-behavior: none;
 }
 
 html,

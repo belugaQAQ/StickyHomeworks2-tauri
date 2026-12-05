@@ -1,6 +1,10 @@
 <div align="center"><h1>StickyHomeworks2·N</h1>
 </div>
 
+<p align="center">
+  <img src="./assets/readme/hero.webp" width="100%" alt="StickyHomeworks2·N — 将零散信息收进一个看板" />
+</p>
+
 > 将零散信息收进一个看板，好看、好玩、好用
 
 StickyHomeworks2·N 是一个基于 Tauri 2 的跨平台作业看板，面向需要在班级大屏等不同设备上持续整理作业的人。  
