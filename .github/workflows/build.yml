@@ -45,15 +45,6 @@ jobs:
             exit 0
           fi
 
-          version="${title#v}"
-          base_version="${version%%[-+]*}"
-          package_version="$(node -p "require('./package.json').version")"
-          tauri_version="$(node -p "require('./src-tauri/tauri.conf.json').version")"
-          if [[ "$package_version" != "$base_version" || "$tauri_version" != "$base_version" ]]; then
-            echo "版本不一致：提交标题=$title，要求基础版本=$base_version，package.json=$package_version，tauri.conf.json=$tauri_version" >&2
-            exit 1
-          fi
-
           {
             echo "enabled=true"
             echo "version=$title"

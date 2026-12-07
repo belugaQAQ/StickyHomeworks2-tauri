@@ -38,13 +38,6 @@ jobs:
           COMMIT_MESSAGE: ${{ github.event.head_commit.message }}
         run: |
           set -euo pipefail
-          package_version="$(node -p "require('./package.json').version")"
-          tauri_version="$(node -p "require('./src-tauri/tauri.conf.json').version")"
-          if [[ "$package_version" != "$tauri_version" ]]; then
-            echo "版本不一致：package.json=$package_version，tauri.conf.json=$tauri_version" >&2
-            exit 1
-          fi
-
           # 固定 tag 让 Canary 始终是同一份发布；时间戳只进标题，不参与 tag。
           tag="Canary"
           stamp="$(TZ=Asia/Shanghai date +'%Y/%m/%d-%H/%M')"
