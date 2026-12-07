@@ -23,6 +23,11 @@ use tauri_plugin_window_state::{AppHandleExt, StateFlags};
 const WINDOW_STATE_FLAGS: StateFlags = StateFlags::POSITION.union(StateFlags::SIZE);
 
 #[tauri::command]
+fn app_codename() -> &'static str {
+    env!("APP_CODENAME")
+}
+
+#[tauri::command]
 fn window_visibility(app: tauri::AppHandle) -> Result<bool, String> {
     commands::persisted_window_visibility(&app)
 }
@@ -262,6 +267,7 @@ pub fn run() {
             Ok(())
         })
         .invoke_handler(tauri::generate_handler![
+            app_codename,
             window_visibility,
             set_window_visibility,
             set_taskbar_icon_visible,

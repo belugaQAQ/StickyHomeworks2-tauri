@@ -2,6 +2,7 @@
   "name": "stickyhomeworks2",
   "private": true,
   "version": "0.1.0",
+  "codename": "Otori",
   "type": "module",
   "scripts": {
     "dev": "vite",
@@ -11,7 +12,8 @@
     "msix": "node scripts/msix.mjs",
     "format": "prettier --write .",
     "format:check": "prettier --check .",
-    "format:rust": "cargo fmt --manifest-path src-tauri/Cargo.toml"
+    "format:rust": "cargo fmt --manifest-path src-tauri/Cargo.toml",
+    "version:sync": "node scripts/sync-version.mjs"
   },
   "dependencies": {
     "@m3e/web": "^2.10.0",
