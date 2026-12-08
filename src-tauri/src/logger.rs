@@ -7,9 +7,11 @@ use serde::{Deserialize, Serialize};
 use tauri::{AppHandle, Manager};
 
 pub(crate) const LOG_DIRECTORY: &str = "logs";
-pub(crate) const LOG_FILE: &str = "app.log";
-const MAX_LOG_BYTES: u64 = 1024 * 1024;
+const LOG_PREFIX: &str = "sh2nlog_";
+const LOG_EXTENSION: &str = ".log";
+const MAX_DIAGNOSTIC_LOG_FILES: usize = 20;
 static LOG_FILE_LOCK: LazyLock<Mutex<()>> = LazyLock::new(|| Mutex::new(()));
+static SESSION_LOG_PATH: LazyLock<Mutex<Option<PathBuf>>> = LazyLock::new(|| Mutex::new(None));
 
 pub(crate) struct DiagnosticLogSnapshot {
     pub(crate) entries: Vec<LogEntry>,
@@ -43,6 +45,7 @@ pub(crate) fn install_panic_hook(app: &AppHandle) {
         previous(info);
     }));
 }
+
 pub(crate) fn record_startup_event(app: &AppHandle, message: &str) {
     let _ = append_event(
         app,
@@ -88,31 +91,165 @@ pub(crate) fn append_event(app: &AppHandle, event: LogEvent) -> Result<(), Strin
         request_id: event.request_id.map(|value| limit_text(value.trim(), 128)),
         details: event.details,
     };
-    append_entry(&log_path(app)?, entry)
+    let _guard = LOG_FILE_LOCK.lock().map_err(|error| error.to_string())?;
+    let directory = log_directory(app)?;
+    let path = session_log_path(&directory)?;
+    append_entry_unlocked(&path, entry)
 }
 
 pub(crate) fn clear_logs(app: &AppHandle) -> Result<(), String> {
     let _guard = LOG_FILE_LOCK.lock().map_err(|error| error.to_string())?;
     let directory = log_directory(app)?;
-    for suffix in [".2", ".1", "", ".3"] {
-        let path = directory.join(format!("{LOG_FILE}{suffix}"));
-        if path.exists() {
+    clear_logs_in_dir(&directory)
+}
+
+pub(crate) fn diagnostic_log_snapshot(app: &AppHandle, max_entries: usize) -> Result<DiagnosticLogSnapshot, String> {
+    let _guard = LOG_FILE_LOCK.lock().map_err(|error| error.to_string())?;
+    let directory = log_directory(app)?;
+    collect_diagnostic_snapshot(&directory, max_entries)
+}
+
+fn session_log_path(directory: &Path) -> Result<PathBuf, String> {
+    let mut cached = SESSION_LOG_PATH.lock().map_err(|error| error.to_string())?;
+    if let Some(path) = cached.as_ref() {
+        return Ok(path.clone());
+    }
+    let date = local_date_string();
+    let path = create_next_session_log_file(directory, &date)?;
+    *cached = Some(path.clone());
+    Ok(path)
+}
+
+fn create_next_session_log_file(directory: &Path, date: &str) -> Result<PathBuf, String> {
+    fs::create_dir_all(directory).map_err(|error| error.to_string())?;
+    let mut next_index = max_launch_index_for_date(directory, date)?.saturating_add(1);
+    loop {
+        let filename = format!("{LOG_PREFIX}{date}_{next_index}{LOG_EXTENSION}");
+        let candidate = directory.join(&filename);
+        match OpenOptions::new().write(true).create_new(true).open(&candidate) {
+            Ok(_) => return Ok(candidate),
+            Err(error) if error.kind() == std::io::ErrorKind::AlreadyExists => {
+                next_index = next_index.saturating_add(1);
+            }
+            Err(error) => return Err(error.to_string()),
+        }
+    }
+}
+
+fn max_launch_index_for_date(directory: &Path, date: &str) -> Result<u32, String> {
+    if !directory.exists() {
+        return Ok(0);
+    }
+    let mut max_index = 0u32;
+    for entry in fs::read_dir(directory).map_err(|error| error.to_string())? {
+        let entry = entry.map_err(|error| error.to_string())?;
+        let name = entry.file_name();
+        let Some(file_name) = name.to_str() else {
+            continue;
+        };
+        if let Some((file_date, index)) = parse_session_log_filename(file_name) {
+            if file_date == date {
+                max_index = max_index.max(index);
+            }
+        }
+    }
+    Ok(max_index)
+}
+
+fn parse_session_log_filename(file_name: &str) -> Option<(&str, u32)> {
+    let stem = file_name
+        .strip_prefix(LOG_PREFIX)?
+        .strip_suffix(LOG_EXTENSION)?;
+    let (date, index_str) = stem.split_once('_')?;
+    if !is_valid_date_prefix(date) {
+        return None;
+    }
+    let index = index_str.parse::<u32>().ok()?;
+    if index == 0 {
+        return None;
+    }
+    Some((date, index))
+}
+
+fn is_valid_date_prefix(date: &str) -> bool {
+    let bytes = date.as_bytes();
+    bytes.len() == 10
+        && bytes[4] == b'-'
+        && bytes[7] == b'-'
+        && bytes
+            .iter()
+            .enumerate()
+            .all(|(i, b)| i == 4 || i == 7 || b.is_ascii_digit())
+}
+
+fn is_log_file_name(file_name: &str) -> bool {
+    file_name.ends_with(LOG_EXTENSION) || file_name.starts_with("app.log")
+}
+
+fn clear_logs_in_dir(directory: &Path) -> Result<(), String> {
+    if !directory.exists() {
+        return Ok(());
+    }
+    for entry in fs::read_dir(directory).map_err(|error| error.to_string())? {
+        let entry = entry.map_err(|error| error.to_string())?;
+        let path = entry.path();
+        if !path.is_file() {
+            continue;
+        }
+        let Some(file_name) = path.file_name().and_then(|name| name.to_str()) else {
+            continue;
+        };
+        if is_log_file_name(file_name) {
             fs::remove_file(path).map_err(|error| error.to_string())?;
         }
     }
     Ok(())
 }
 
-pub(crate) fn diagnostic_log_snapshot(app: &AppHandle, max_entries: usize) -> Result<DiagnosticLogSnapshot, String> {
-    let _guard = LOG_FILE_LOCK.lock().map_err(|error| error.to_string())?;
-    let directory = log_directory(app)?;
-    let mut entries = Vec::new();
-    let mut files = Vec::new();
-    for suffix in [".2", ".1", ""] {
-        let path = directory.join(format!("{LOG_FILE}{suffix}"));
-        if !path.exists() {
+fn collect_diagnostic_snapshot(directory: &Path, max_entries: usize) -> Result<DiagnosticLogSnapshot, String> {
+    if !directory.exists() {
+        return Ok(DiagnosticLogSnapshot {
+            entries: Vec::new(),
+            files: Vec::new(),
+        });
+    }
+
+    let mut dated_files: Vec<(String, u32, PathBuf, String)> = Vec::new();
+    let mut legacy_files: Vec<(u8, PathBuf, String)> = Vec::new();
+
+    for entry in fs::read_dir(directory).map_err(|error| error.to_string())? {
+        let entry = entry.map_err(|error| error.to_string())?;
+        let path = entry.path();
+        if !path.is_file() {
             continue;
         }
+        let Some(file_name) = path.file_name().and_then(|name| name.to_str()).map(str::to_owned) else {
+            continue;
+        };
+        if let Some((date, index)) = parse_session_log_filename(&file_name) {
+            dated_files.push((date.to_owned(), index, path, file_name));
+        } else if let Some(order) = legacy_log_order(&file_name) {
+            legacy_files.push((order, path, file_name));
+        }
+    }
+
+    legacy_files.sort_by_key(|(order, _, _)| *order);
+    dated_files.sort_by(|a, b| a.0.cmp(&b.0).then_with(|| a.1.cmp(&b.1)));
+
+    let mut ordered_paths: Vec<(PathBuf, String)> = legacy_files
+        .into_iter()
+        .map(|(_, path, name)| (path, name))
+        .chain(dated_files.into_iter().map(|(_, _, path, name)| (path, name)))
+        .collect();
+
+    if ordered_paths.len() > MAX_DIAGNOSTIC_LOG_FILES {
+        let start = ordered_paths.len() - MAX_DIAGNOSTIC_LOG_FILES;
+        ordered_paths.drain(..start);
+    }
+
+    let mut entries = Vec::new();
+    let mut files = Vec::new();
+    for (path, file_name) in ordered_paths {
         let contents = fs::read(&path).map_err(|error| error.to_string())?;
         for line in String::from_utf8_lossy(&contents).lines() {
             if let Ok(entry) = serde_json::from_str::<LogEntry>(line) {
@@ -121,29 +258,30 @@ pub(crate) fn diagnostic_log_snapshot(app: &AppHandle, max_entries: usize) -> Re
                 }
             }
         }
-        files.push((format!("logs/{LOG_FILE}{suffix}"), contents));
+        files.push((format!("{LOG_DIRECTORY}/{file_name}"), contents));
     }
+
     if entries.len() > max_entries {
         let start = entries.len() - max_entries;
         entries.drain(..start);
     }
+
     Ok(DiagnosticLogSnapshot { entries, files })
 }
 
-fn append_entry(path: &Path, entry: LogEntry) -> Result<(), String> {
-    let _guard = LOG_FILE_LOCK.lock().map_err(|error| error.to_string())?;
+fn legacy_log_order(file_name: &str) -> Option<u8> {
+    match file_name {
+        "app.log.2" => Some(0),
+        "app.log.1" => Some(1),
+        "app.log" => Some(2),
+        _ => None,
+    }
+}
+
+fn append_entry_unlocked(path: &Path, entry: LogEntry) -> Result<(), String> {
     let line = serde_json::to_string(&entry).map_err(|error| error.to_string())? + "\n";
     let directory = path.parent().ok_or("日志路径没有父目录")?;
     fs::create_dir_all(directory).map_err(|error| error.to_string())?;
-    if path.exists()
-        && fs::metadata(path)
-            .map_err(|error| error.to_string())?
-            .len()
-            .saturating_add(line.len() as u64)
-            > MAX_LOG_BYTES
-    {
-        rotate_logs(directory)?;
-    }
     let mut file = OpenOptions::new()
         .create(true)
         .append(true)
@@ -153,72 +291,21 @@ fn append_entry(path: &Path, entry: LogEntry) -> Result<(), String> {
     file.flush().map_err(|error| error.to_string())
 }
 
-fn log_path(app: &AppHandle) -> Result<PathBuf, String> {
-    Ok(log_directory(app)?.join(LOG_FILE))
-}
 fn log_directory(app: &AppHandle) -> Result<PathBuf, String> {
     app.path()
         .app_data_dir()
         .map(|directory| directory.join(LOG_DIRECTORY))
         .map_err(|error| error.to_string())
 }
-fn rotate_logs(directory: &Path) -> Result<(), String> {
-    let current = directory.join(LOG_FILE);
-    let one = directory.join(format!("{LOG_FILE}.1"));
-    let two = directory.join(format!("{LOG_FILE}.2"));
-    let stale = directory.join(format!("{LOG_FILE}.3"));
-    let backup_current = directory.join(format!(".{LOG_FILE}.rotate-current"));
-    let backup_one = directory.join(format!(".{LOG_FILE}.rotate-one"));
-    let backup_two = directory.join(format!(".{LOG_FILE}.rotate-two"));
-    for backup in [&backup_current, &backup_one, &backup_two] {
-        if backup.exists() {
-            fs::remove_file(backup).map_err(|error| error.to_string())?;
-        }
-    }
-    if current.exists() {
-        fs::rename(&current, &backup_current).map_err(|error| error.to_string())?;
-    }
-    if one.exists() {
-        fs::rename(&one, &backup_one).map_err(|error| error.to_string())?;
-    }
-    if two.exists() {
-        fs::rename(&two, &backup_two).map_err(|error| error.to_string())?;
-    }
-    let result = (|| {
-        if backup_one.exists() {
-            fs::rename(&backup_one, &two).map_err(|error| error.to_string())?;
-        }
-        if backup_current.exists() {
-            fs::rename(&backup_current, &one).map_err(|error| error.to_string())?;
-        }
-        if stale.exists() {
-            fs::remove_file(&stale).map_err(|error| error.to_string())?;
-        }
-        if backup_two.exists() {
-            fs::remove_file(&backup_two).map_err(|error| error.to_string())?;
-        }
-        Ok(())
-    })();
-    if result.is_err() {
-        let _ = fs::remove_file(&current);
-        let _ = fs::remove_file(&one);
-        let _ = fs::remove_file(&two);
-        if backup_current.exists() {
-            let _ = fs::rename(&backup_current, &current);
-        }
-        if backup_one.exists() {
-            let _ = fs::rename(&backup_one, &one);
-        }
-        if backup_two.exists() {
-            let _ = fs::rename(&backup_two, &two);
-        }
-    }
-    result
+
+fn local_date_string() -> String {
+    chrono::Local::now().format("%Y-%m-%d").to_string()
 }
 
 fn timestamp() -> String {
     chrono::Utc::now().to_rfc3339_opts(chrono::SecondsFormat::Millis, true)
 }
+
 fn normalize_level(level: &str) -> String {
     match level.to_ascii_uppercase().as_str() {
         "DEBUG" => "DEBUG".into(),
@@ -227,13 +314,18 @@ fn normalize_level(level: &str) -> String {
         _ => "INFO".into(),
     }
 }
+
 fn limit_text(value: &str, max: usize) -> String {
     value.chars().take(max).collect()
 }
 
 #[cfg(test)]
 mod tests {
-    use super::{append_entry, normalize_level, rotate_logs, LogEntry, MAX_LOG_BYTES};
+    use super::{
+        append_entry_unlocked, clear_logs_in_dir, collect_diagnostic_snapshot,
+        create_next_session_log_file, normalize_level, parse_session_log_filename, LogEntry,
+        LOG_FILE_LOCK,
+    };
     use std::fs;
     use std::path::{Path, PathBuf};
     use std::time::{SystemTime, UNIX_EPOCH};
@@ -245,29 +337,60 @@ mod tests {
     }
 
     #[test]
-    fn rotation_keeps_only_expected_files() {
+    fn parses_date_and_launch_index() {
+        assert_eq!(parse_session_log_filename("sh2nlog_2026-12-08_1.log"), Some(("2026-12-08", 1)));
+        assert_eq!(parse_session_log_filename("sh2nlog_2026-12-08_12.log"), Some(("2026-12-08", 12)));
+        assert_eq!(parse_session_log_filename("sh2nlog_2026-12-08_0.log"), None);
+        assert_eq!(parse_session_log_filename("2026-12-08_1.log"), None);
+        assert_eq!(parse_session_log_filename("app.log"), None);
+        assert_eq!(parse_session_log_filename("sh2nlog_2026-12-08.log"), None);
+    }
+
+    #[test]
+    fn session_log_files_increment_per_date() {
         let directory = TempDirectory::new();
-        let directory_path = directory.path();
-        for suffix in ["", ".1", ".2", ".3"] {
-            fs::write(directory_path.join(format!("app.log{suffix}")), b"old").unwrap();
-        }
-        rotate_logs(directory_path).unwrap();
-        assert!(!directory_path.join("app.log").exists());
-        assert!(directory_path.join("app.log.1").exists());
-        assert!(directory_path.join("app.log.2").exists());
-        assert!(!directory_path.join("app.log.3").exists());
+        let dir = directory.path();
+
+        let first = create_next_session_log_file(dir, "2026-12-08").unwrap();
+        let second = create_next_session_log_file(dir, "2026-12-08").unwrap();
+        let next_day = create_next_session_log_file(dir, "2026-12-09").unwrap();
+
+        assert_eq!(first.file_name().unwrap(), "sh2nlog_2026-12-08_1.log");
+        assert_eq!(second.file_name().unwrap(), "sh2nlog_2026-12-08_2.log");
+        assert_eq!(next_day.file_name().unwrap(), "sh2nlog_2026-12-09_1.log");
+    }
+
+    #[test]
+    fn snapshot_orders_dated_logs_chronologically_and_clears() {
+        let directory = TempDirectory::new();
+        let dir = directory.path();
+
+        let f10 = create_next_session_log_file(dir, "2026-12-08").unwrap();
+        fs::write(dir.join("sh2nlog_2026-12-08_10.log"), "{\"timestamp\":\"t10\",\"level\":\"WARN\",\"operation\":\"op\",\"message\":\"m10\"}\n").unwrap();
+        fs::write(&f10, "{\"timestamp\":\"t1\",\"level\":\"ERROR\",\"operation\":\"op\",\"message\":\"m1\"}\n").unwrap();
+
+        let snapshot = collect_diagnostic_snapshot(dir, 10).unwrap();
+        let names: Vec<_> = snapshot.files.iter().map(|(name, _)| name.as_str()).collect();
+        assert_eq!(names, vec!["logs/sh2nlog_2026-12-08_1.log", "logs/sh2nlog_2026-12-08_10.log"]);
+        assert_eq!(snapshot.entries.len(), 2);
+        assert_eq!(snapshot.entries[0].message, "m1");
+        assert_eq!(snapshot.entries[1].message, "m10");
+
+        clear_logs_in_dir(dir).unwrap();
+        assert!(!dir.join("sh2nlog_2026-12-08_1.log").exists());
+        assert!(!dir.join("sh2nlog_2026-12-08_10.log").exists());
     }
 
     #[test]
     fn concurrent_appends_preserve_entries() {
         let directory = TempDirectory::new();
-        let path = directory.path().join("app.log");
-        fs::write(&path, vec![b'x'; MAX_LOG_BYTES as usize]).unwrap();
+        let path = directory.path().join("sh2nlog_2026-12-08_1.log");
         let workers: Vec<_> = (0..16)
             .map(|index| {
                 let path = path.clone();
                 std::thread::spawn(move || {
-                    append_entry(
+                    let _guard = LOG_FILE_LOCK.lock().unwrap();
+                    append_entry_unlocked(
                         &path,
                         LogEntry {
                             timestamp: index.to_string(),
