@@ -133,7 +133,10 @@ jobs:
             echo "SENTRY_AUTH_TOKEN 未配置，跳过后端调试符号上传。"
             exit 0
           fi
-          mapfile -t release_dirs < <(find src-tauri/target -maxdepth 3 -type d -name release)
+          release_dirs=()
+          while IFS= read -r dir; do
+            [ -n "$dir" ] && release_dirs+=("$dir")
+          done < <(find src-tauri/target -maxdepth 3 -type d -name release)
           npx --yes @sentry/cli debug-files upload --org stickyhomeworks2-n --project sh2n-rust --include-sources "${release_dirs[@]}"
 
       - name: Package unsigned MSIX for Microsoft Store
@@ -301,7 +304,10 @@ jobs:
             echo "SENTRY_AUTH_TOKEN 未配置，跳过后端调试符号上传。"
             exit 0
           fi
-          mapfile -t release_dirs < <(find src-tauri/target -maxdepth 3 -type d -name release)
+          release_dirs=()
+          while IFS= read -r dir; do
+            [ -n "$dir" ] && release_dirs+=("$dir")
+          done < <(find src-tauri/target -maxdepth 3 -type d -name release)
           npx --yes @sentry/cli debug-files upload --org stickyhomeworks2-n --project sh2n-rust --include-sources "${release_dirs[@]}"
 
       - name: Verify Android APK signatures
@@ -370,7 +376,10 @@ jobs:
             echo "SENTRY_AUTH_TOKEN 未配置，跳过后端调试符号上传。"
             exit 0
           fi
-          mapfile -t release_dirs < <(find src-tauri/target -maxdepth 3 -type d -name release)
+          release_dirs=()
+          while IFS= read -r dir; do
+            [ -n "$dir" ] && release_dirs+=("$dir")
+          done < <(find src-tauri/target -maxdepth 3 -type d -name release)
           npx --yes @sentry/cli debug-files upload --org stickyhomeworks2-n --project sh2n-rust --include-sources "${release_dirs[@]}"
 
       - name: Upload iOS artifact
