@@ -5,6 +5,7 @@ import { computed, nextTick, ref, watch, type Ref } from "vue";
 import { setDrawerContentOverflow } from "../m3e-internals";
 import { initializeGlycoprotein, listenGlycoproteinWindowSettings } from "../services/glycoprotein";
 import { logInfo, logWarn } from "../services/logging";
+import { setSentryEnabled, updateSentryAppDataContext } from "../services/sentry";
 import type { AppData, AppSettings } from "../types/app-data";
 import { MOBILE_LAYOUT_MAX_WIDTH, isBelow } from "../ui/breakpoints";
 
@@ -34,6 +35,8 @@ export function useAppBootstrap(options: AppBootstrapOptions) {
 
   let stopAlwaysOnBottomWatch: (() => void) | undefined;
   let stopHideTaskbarIconWatch: (() => void) | undefined;
+  let stopSentryEnabledWatch: (() => void) | undefined;
+  let stopAppDataContextWatch: (() => void) | undefined;
   let stopMainNavigate: (() => void) | undefined;
   let unlistenGlycoproteinWindowSettings: (() => void) | undefined;
   let showFallbackTimer: number | undefined;
@@ -182,6 +185,21 @@ export function useAppBootstrap(options: AppBootstrapOptions) {
         void options.setHideTaskbarIcon(hideTaskbarIcon);
       },
     );
+    stopSentryEnabledWatch = watch(
+      () => options.appData.value.settings.sentryEnabled,
+      (sentryEnabled) => {
+        setSentryEnabled(sentryEnabled);
+        updateSentryAppDataContext(options.appData.value);
+      },
+      { immediate: true },
+    );
+    stopAppDataContextWatch = watch(
+      () => options.appData.value,
+      (data) => {
+        updateSentryAppDataContext(data);
+      },
+      { immediate: true },
+    );
   }
 
   function dispose() {
@@ -193,6 +211,10 @@ export function useAppBootstrap(options: AppBootstrapOptions) {
     stopAlwaysOnBottomWatch = undefined;
     stopHideTaskbarIconWatch?.();
     stopHideTaskbarIconWatch = undefined;
+    stopSentryEnabledWatch?.();
+    stopSentryEnabledWatch = undefined;
+    stopAppDataContextWatch?.();
+    stopAppDataContextWatch = undefined;
     stopMainNavigate?.();
     stopMainNavigate = undefined;
     unlistenGlycoproteinWindowSettings?.();

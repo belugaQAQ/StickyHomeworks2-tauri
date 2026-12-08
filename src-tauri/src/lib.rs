@@ -7,6 +7,7 @@ mod legacy_import;
 mod logger;
 mod persistence;
 mod platform;
+mod time_machine;
 #[cfg(desktop)]
 use tauri::tray::{MouseButton, MouseButtonState, TrayIconBuilder, TrayIconEvent};
 #[cfg(desktop)]
@@ -20,6 +21,11 @@ use tauri::{Emitter, Manager, State};
 use tauri_plugin_window_state::{AppHandleExt, StateFlags};
 #[cfg(desktop)]
 const WINDOW_STATE_FLAGS: StateFlags = StateFlags::POSITION.union(StateFlags::SIZE);
+
+#[tauri::command]
+fn app_codename() -> &'static str {
+    env!("APP_CODENAME")
+}
 
 #[tauri::command]
 fn window_visibility(app: tauri::AppHandle) -> Result<bool, String> {
@@ -62,9 +68,9 @@ fn set_taskbar_icon_visible(visible: bool, app: tauri::AppHandle) -> Result<Stri
     {
         use windows::Win32::Foundation::HWND;
         use windows::Win32::UI::WindowsAndMessaging::{
-            GetAncestor, GetWindow, GetWindowLongPtrW, IsWindowVisible, SetWindowLongPtrW,
-            SetWindowPos, GA_ROOT, GWL_EXSTYLE, GW_OWNER, SWP_FRAMECHANGED, SWP_NOACTIVATE,
-            SWP_NOMOVE, SWP_NOSIZE, SWP_NOZORDER, WS_EX_APPWINDOW, WS_EX_TOOLWINDOW,
+            GetAncestor, GetWindow, GetWindowLongPtrW, IsWindowVisible, SetWindowLongPtrW, SetWindowPos, GA_ROOT,
+            GWL_EXSTYLE, GW_OWNER, SWP_FRAMECHANGED, SWP_NOACTIVATE, SWP_NOMOVE, SWP_NOSIZE, SWP_NOZORDER,
+            WS_EX_APPWINDOW, WS_EX_TOOLWINDOW,
         };
 
         let raw = window.hwnd().map_err(|error| error.to_string())?;
@@ -189,8 +195,49 @@ fn setup_tray(app: &tauri::AppHandle) -> tauri::Result<()> {
     Ok(())
 }
 
+const DEFAULT_SENTRY_DSN: &str =
+    "https://f4d4649ef25b80b0fc12d06502a8f637@o4512564040826880.ingest.us.sentry.io/4512564287307776";
+static SENTRY_ENABLED: std::sync::atomic::AtomicBool = std::sync::atomic::AtomicBool::new(true);
+
+pub(crate) fn set_sentry_enabled(enabled: bool) {
+    SENTRY_ENABLED.store(enabled, std::sync::atomic::Ordering::Relaxed);
+}
+
+pub(crate) fn report_sentry_error(operation: &str, message: &str, request_id: Option<&str>) {
+    if !SENTRY_ENABLED.load(std::sync::atomic::Ordering::Relaxed) {
+        return;
+    }
+    sentry::with_scope(
+        |scope| {
+            scope.set_tag("operation", operation);
+            if let Some(id) = request_id {
+                scope.set_tag("requestId", id);
+            }
+        },
+        || {
+            sentry::capture_message(&format!("[{operation}] {message}"), sentry::Level::Error);
+        },
+    );
+}
+
 #[cfg_attr(mobile, tauri::mobile_entry_point)]
 pub fn run() {
+    let dsn = option_env!("SENTRY_DSN").unwrap_or(DEFAULT_SENTRY_DSN);
+    let mut sentry_options = sentry::ClientOptions::default();
+    sentry_options.release = Some(format!("stickyhomeworks2@{}", env!("CARGO_PKG_VERSION")).into());
+    sentry_options.send_default_pii = false;
+    sentry_options.before_send = Some(std::sync::Arc::new(|event| {
+        if SENTRY_ENABLED.load(std::sync::atomic::Ordering::Relaxed) {
+            Some(event)
+        } else {
+            None
+        }
+    }));
+    let _sentry_guard = sentry::init((dsn, sentry_options));
+    sentry::configure_scope(|scope| {
+        scope.set_tag("codename", env!("APP_CODENAME"));
+    });
+
     let app = tauri::Builder::default()
         .plugin(tauri_plugin_opener::init())
         .plugin(tauri_plugin_clipboard_manager::init())
@@ -240,6 +287,9 @@ pub fn run() {
         .manage(commands::AppDataCoordinator::default())
         .manage(glycoprotein_service::GlycoproteinService::default())
         .setup(|app| {
+            if let Ok(enabled) = commands::persisted_sentry_enabled(app.handle()) {
+                set_sentry_enabled(enabled);
+            }
             logger::install_panic_hook(app.handle());
             logger::record_startup_event(app.handle(), "Tauri 应用初始化开始");
             logger::record_startup_event(app.handle(), "主窗口由 Tauri 配置创建");
@@ -261,6 +311,7 @@ pub fn run() {
             Ok(())
         })
         .invoke_handler(tauri::generate_handler![
+            app_codename,
             window_visibility,
             set_window_visibility,
             set_taskbar_icon_visible,
@@ -274,6 +325,9 @@ pub fn run() {
             commands::load_app_data,
             commands::save_app_data,
             commands::import_legacy_data_contents,
+            commands::list_time_machine_snapshots,
+            commands::read_time_machine_snapshot,
+            commands::restore_time_machine_snapshot,
             commands::initialize_glycoprotein,
             commands::glycoprotein_status,
             commands::log_event,

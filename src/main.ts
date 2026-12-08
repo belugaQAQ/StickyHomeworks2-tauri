@@ -4,6 +4,12 @@ import { router } from "./router";
 import "./m3e";
 import "./styles/base.css";
 import { installGlobalErrorHandlers } from "./services/logging";
+import { initFrontendSentry } from "./services/sentry";
 
 installGlobalErrorHandlers();
-createApp(App).use(router).mount("#app");
+
+const app = createApp(App);
+initFrontendSentry(app);
+
+app.use(router);
+app.mount("#app");

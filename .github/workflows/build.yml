@@ -23,7 +23,7 @@ jobs:
       - uses: actions/setup-node@v4
         if: github.event_name == 'push'
         with:
-          node-version: 20
+          node-version: 24
       - name: Detect release commit
         id: metadata
         shell: bash
@@ -43,15 +43,6 @@ jobs:
             echo "enabled=false" >> "$GITHUB_OUTPUT"
             echo "普通构建：提交标题不是发版版本号，不发布。"
             exit 0
-          fi
-
-          version="${title#v}"
-          base_version="${version%%[-+]*}"
-          package_version="$(node -p "require('./package.json').version")"
-          tauri_version="$(node -p "require('./src-tauri/tauri.conf.json').version")"
-          if [[ "$package_version" != "$base_version" || "$tauri_version" != "$base_version" ]]; then
-            echo "版本不一致：提交标题=$title，要求基础版本=$base_version，package.json=$package_version，tauri.conf.json=$tauri_version" >&2
-            exit 1
           fi
 
           {
@@ -113,7 +104,7 @@ jobs:
 
       - uses: actions/setup-node@v4
         with:
-          node-version: 20
+          node-version: 24
           cache: npm
 
       - uses: dtolnay/rust-toolchain@stable
@@ -125,8 +116,28 @@ jobs:
       - name: Install frontend dependencies
         run: npm ci
 
+      - name: Run Rust tests
+        run: cargo test --manifest-path src-tauri/Cargo.toml --lib --no-fail-fast
+
       - name: Build desktop installer
+        env:
+          SENTRY_AUTH_TOKEN: ${{ secrets.SENTRY_AUTH_TOKEN }}
         run: npm run tauri -- build --bundles ${{ matrix.bundles }}
+
+      - name: Upload Rust debug symbols to Sentry
+        shell: bash
+        env:
+          SENTRY_AUTH_TOKEN: ${{ secrets.SENTRY_AUTH_TOKEN }}
+        run: |
+          if [ -z "$SENTRY_AUTH_TOKEN" ]; then
+            echo "SENTRY_AUTH_TOKEN 未配置，跳过后端调试符号上传。"
+            exit 0
+          fi
+          release_dirs=()
+          while IFS= read -r dir; do
+            [ -n "$dir" ] && release_dirs+=("$dir")
+          done < <(find src-tauri/target -maxdepth 3 -type d -name release)
+          npx --yes @sentry/cli debug-files upload --org stickyhomeworks2-n --project sh2n-rust --include-sources "${release_dirs[@]}"
 
       - name: Package unsigned MSIX for Microsoft Store
         if: runner.os == 'Windows'
@@ -147,7 +158,7 @@ jobs:
 
       - uses: actions/setup-node@v4
         with:
-          node-version: 20
+          node-version: 24
           cache: npm
 
       - uses: actions/setup-java@v4
@@ -280,7 +291,24 @@ jobs:
           PY
 
       - name: Build signed Android APK and AAB
+        env:
+          SENTRY_AUTH_TOKEN: ${{ secrets.SENTRY_AUTH_TOKEN }}
         run: npm run tauri -- android build
+
+      - name: Upload Rust debug symbols to Sentry
+        shell: bash
+        env:
+          SENTRY_AUTH_TOKEN: ${{ secrets.SENTRY_AUTH_TOKEN }}
+        run: |
+          if [ -z "$SENTRY_AUTH_TOKEN" ]; then
+            echo "SENTRY_AUTH_TOKEN 未配置，跳过后端调试符号上传。"
+            exit 0
+          fi
+          release_dirs=()
+          while IFS= read -r dir; do
+            [ -n "$dir" ] && release_dirs+=("$dir")
+          done < <(find src-tauri/target -maxdepth 3 -type d -name release)
+          npx --yes @sentry/cli debug-files upload --org stickyhomeworks2-n --project sh2n-rust --include-sources "${release_dirs[@]}"
 
       - name: Verify Android APK signatures
         shell: bash
@@ -317,7 +345,7 @@ jobs:
 
       - uses: actions/setup-node@v4
         with:
-          node-version: 20
+          node-version: 24
           cache: npm
 
       - uses: dtolnay/rust-toolchain@stable
@@ -335,7 +363,24 @@ jobs:
         run: npm run tauri -- ios init --ci --skip-targets-install
 
       - name: Build unsigned IPA
+        env:
+          SENTRY_AUTH_TOKEN: ${{ secrets.SENTRY_AUTH_TOKEN }}
         run: npm run tauri -- ios build --no-sign
+
+      - name: Upload Rust debug symbols to Sentry
+        shell: bash
+        env:
+          SENTRY_AUTH_TOKEN: ${{ secrets.SENTRY_AUTH_TOKEN }}
+        run: |
+          if [ -z "$SENTRY_AUTH_TOKEN" ]; then
+            echo "SENTRY_AUTH_TOKEN 未配置，跳过后端调试符号上传。"
+            exit 0
+          fi
+          release_dirs=()
+          while IFS= read -r dir; do
+            [ -n "$dir" ] && release_dirs+=("$dir")
+          done < <(find src-tauri/target -maxdepth 3 -type d -name release)
+          npx --yes @sentry/cli debug-files upload --org stickyhomeworks2-n --project sh2n-rust --include-sources "${release_dirs[@]}"
 
       - name: Upload iOS artifact
         uses: actions/upload-artifact@v4

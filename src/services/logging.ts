@@ -1,5 +1,6 @@
 import { reactive } from "vue";
 import { invoke, isTauri } from "@tauri-apps/api/core";
+import { captureSentryError } from "./sentry";
 export type LogLevel = "debug" | "info" | "warn" | "error";
 export type LogDetails = Record<string, unknown>;
 export type LogEvent = {
@@ -55,6 +56,9 @@ export function logError(
   requestId = createRequestId(operation),
   details?: LogDetails,
 ): Promise<void> {
+  if (operation !== "frontend.error.unhandled" && operation !== "frontend.rejection.unhandled") {
+    captureSentryError(operation, error, requestId, details);
+  }
   return enqueueLog({ level: "error", operation, message: errorMessage(error), requestId, details });
 }
 export function logWarn(operation: string, message: string, requestId?: string, details?: LogDetails): Promise<void> {

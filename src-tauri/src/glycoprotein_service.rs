@@ -757,6 +757,9 @@ mod desktop {
     }
 
     fn log(app: &AppHandle, level: &str, operation: &str, message: &str, details: Option<Value>) {
+        if level.eq_ignore_ascii_case("error") {
+            crate::report_sentry_error(operation, message, None);
+        }
         let _ = append_event(
             app,
             LogEvent {

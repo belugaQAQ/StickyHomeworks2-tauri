@@ -1,6 +1,10 @@
 <div align="center"><h1>StickyHomeworks2·N</h1>
 </div>
 
+<p align="center">
+  <img src="./assets/readme/hero.webp" width="100%" alt="StickyHomeworks2·N — 将零散信息收进一个看板" />
+</p>
+
 > 将零散信息收进一个看板，好看、好玩、好用
 
 StickyHomeworks2·N 是一个基于 Tauri 2 的跨平台作业看板，面向需要在班级大屏等不同设备上持续整理作业的人。  
@@ -24,11 +28,11 @@ StickyHomeworks2·N 在作业大显身手，却不止于作业
 - [X] 自动清理过期作业
 - [X] 导出作业截图
 - [X] 导入/出 UAF 格式
-- [ ] 时间机器
+- [X] 时间机器
 - [x] 托盘菜单
 - [ ] oobe
 
-> 当前项目处于从原版 StickyHomeworks2 迁移的开发阶段。时间机器、模板页面和 oobe 仍未完成。
+> 当前项目处于从原版 StickyHomeworks2 迁移的开发阶段。模板页面和 oobe 仍未完成。
 
 ## 快速开始
 

@@ -336,7 +336,10 @@ defineExpose({ show, hide });
       <m3e-datepicker
         ref="dueDatePicker"
         id="homework-due-picker"
+        for="homework-due-time"
         variant="auto"
+        confirm-label="确定"
+        dismiss-label="取消"
         label="选择截止日期"
         @change="updateDueDate"
       ></m3e-datepicker>
