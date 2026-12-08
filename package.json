@@ -17,6 +17,7 @@
   },
   "dependencies": {
     "@m3e/web": "^2.10.0",
+    "@sentry/vue": "^11.24.0",
     "@tauri-apps/api": "^2.12.4",
     "@tauri-apps/plugin-autostart": "^2.7.0",
     "@tauri-apps/plugin-clipboard-manager": "^2.5.0",
@@ -40,6 +41,7 @@
     "vue-router": "^4.6.4"
   },
   "devDependencies": {
+    "@sentry/vite-plugin": "^11.24.0",
     "@tauri-apps/cli": "^2.12.3",
     "@vitejs/plugin-vue": "^5.2.4",
     "prettier": "^3.9.10",

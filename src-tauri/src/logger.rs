@@ -9,6 +9,7 @@ use tauri::{AppHandle, Manager};
 pub(crate) const LOG_DIRECTORY: &str = "logs";
 const LOG_PREFIX: &str = "sh2nlog_";
 const LOG_EXTENSION: &str = ".log";
+const LOG_RETENTION_DAYS: i64 = 30;
 const MAX_DIAGNOSTIC_LOG_FILES: usize = 20;
 static LOG_FILE_LOCK: LazyLock<Mutex<()>> = LazyLock::new(|| Mutex::new(()));
 static SESSION_LOG_PATH: LazyLock<Mutex<Option<PathBuf>>> = LazyLock::new(|| Mutex::new(None));
@@ -122,6 +123,7 @@ fn session_log_path(directory: &Path) -> Result<PathBuf, String> {
 
 fn create_next_session_log_file(directory: &Path, date: &str) -> Result<PathBuf, String> {
     fs::create_dir_all(directory).map_err(|error| error.to_string())?;
+    prune_expired_logs(directory, date);
     let mut next_index = max_launch_index_for_date(directory, date)?.saturating_add(1);
     loop {
         let filename = format!("{LOG_PREFIX}{date}_{next_index}{LOG_EXTENSION}");
@@ -184,6 +186,35 @@ fn is_valid_date_prefix(date: &str) -> bool {
 
 fn is_log_file_name(file_name: &str) -> bool {
     file_name.ends_with(LOG_EXTENSION) || file_name.starts_with("app.log")
+}
+
+fn prune_expired_logs(directory: &Path, current_date: &str) {
+    let Ok(today) = chrono::NaiveDate::parse_from_str(current_date, "%Y-%m-%d") else {
+        return;
+    };
+    let Some(cutoff) = today.checked_sub_days(chrono::Days::new(LOG_RETENTION_DAYS as u64)) else {
+        return;
+    };
+    let Ok(entries) = fs::read_dir(directory) else {
+        return;
+    };
+    for entry in entries.flatten() {
+        let path = entry.path();
+        if !path.is_file() {
+            continue;
+        }
+        let Some(file_name) = path.file_name().and_then(|name| name.to_str()) else {
+            continue;
+        };
+        let Some((file_date_str, _)) = parse_session_log_filename(file_name) else {
+            continue;
+        };
+        if let Ok(file_date) = chrono::NaiveDate::parse_from_str(file_date_str, "%Y-%m-%d") {
+            if file_date < cutoff {
+                let _ = fs::remove_file(path);
+            }
+        }
+    }
 }
 
 fn clear_logs_in_dir(directory: &Path) -> Result<(), String> {
@@ -358,6 +389,25 @@ mod tests {
         assert_eq!(first.file_name().unwrap(), "sh2nlog_2026-12-08_1.log");
         assert_eq!(second.file_name().unwrap(), "sh2nlog_2026-12-08_2.log");
         assert_eq!(next_day.file_name().unwrap(), "sh2nlog_2026-12-09_1.log");
+    }
+
+    #[test]
+    fn prunes_logs_older_than_30_days() {
+        let directory = TempDirectory::new();
+        let dir = directory.path();
+
+        let expired = dir.join("sh2nlog_2026-11-07_1.log");
+        let boundary = dir.join("sh2nlog_2026-11-08_1.log");
+        let recent = dir.join("sh2nlog_2026-12-07_1.log");
+        fs::write(&expired, b"expired").unwrap();
+        fs::write(&boundary, b"boundary").unwrap();
+        fs::write(&recent, b"recent").unwrap();
+
+        let current = create_next_session_log_file(dir, "2026-12-08").unwrap();
+        assert_eq!(current.file_name().unwrap(), "sh2nlog_2026-12-08_1.log");
+        assert!(!expired.exists());
+        assert!(boundary.exists());
+        assert!(recent.exists());
     }
 
     #[test]

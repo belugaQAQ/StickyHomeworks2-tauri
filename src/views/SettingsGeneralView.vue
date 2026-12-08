@@ -38,6 +38,11 @@ function updateHideTaskbarIcon(event: Event) {
   logInfo("settings.hide-taskbar-icon.change", "隐藏任务栏图标设置已修改");
   void save({ hideTaskbarIcon });
 }
+function updateSentryEnabled(event: Event) {
+  const sentryEnabled = (event.currentTarget as SwitchElement).checked;
+  logInfo("settings.sentry-enabled.change", "错误上报设置已修改", undefined, { sentryEnabled });
+  void save({ sentryEnabled });
+}
 async function updateAutoStart(event: Event) {
   const checked = (event.currentTarget as SwitchElement).checked;
   try {
@@ -182,5 +187,16 @@ const homeworkScaleDrag = useRangeSliderDrag({
         ></m3e-switch
       ></m3e-list-item>
     </template>
+    <m3e-divider inset></m3e-divider>
+    <m3e-list-item class="settings-control-list__item"
+      >崩溃与错误上报<span slot="supporting-text"
+        >开启后，自动向 Sentry 上报异常、错误与崩溃信息（不含作业内容与个人身份信息）</span
+      ><m3e-switch
+        slot="trailing"
+        icons="selected"
+        :checked="appData.settings.sentryEnabled"
+        @change="updateSentryEnabled"
+      ></m3e-switch
+    ></m3e-list-item>
   </m3e-list>
 </template>

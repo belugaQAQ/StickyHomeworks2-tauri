@@ -195,8 +195,49 @@ fn setup_tray(app: &tauri::AppHandle) -> tauri::Result<()> {
     Ok(())
 }
 
+const DEFAULT_SENTRY_DSN: &str =
+    "https://f4d4649ef25b80b0fc12d06502a8f637@o4512564040826880.ingest.us.sentry.io/4512564287307776";
+static SENTRY_ENABLED: std::sync::atomic::AtomicBool = std::sync::atomic::AtomicBool::new(true);
+
+pub(crate) fn set_sentry_enabled(enabled: bool) {
+    SENTRY_ENABLED.store(enabled, std::sync::atomic::Ordering::Relaxed);
+}
+
+pub(crate) fn report_sentry_error(operation: &str, message: &str, request_id: Option<&str>) {
+    if !SENTRY_ENABLED.load(std::sync::atomic::Ordering::Relaxed) {
+        return;
+    }
+    sentry::with_scope(
+        |scope| {
+            scope.set_tag("operation", operation);
+            if let Some(id) = request_id {
+                scope.set_tag("requestId", id);
+            }
+        },
+        || {
+            sentry::capture_message(&format!("[{operation}] {message}"), sentry::Level::Error);
+        },
+    );
+}
+
 #[cfg_attr(mobile, tauri::mobile_entry_point)]
 pub fn run() {
+    let dsn = option_env!("SENTRY_DSN").unwrap_or(DEFAULT_SENTRY_DSN);
+    let mut sentry_options = sentry::ClientOptions::default();
+    sentry_options.release = Some(format!("stickyhomeworks2@{}", env!("CARGO_PKG_VERSION")).into());
+    sentry_options.send_default_pii = false;
+    sentry_options.before_send = Some(std::sync::Arc::new(|event| {
+        if SENTRY_ENABLED.load(std::sync::atomic::Ordering::Relaxed) {
+            Some(event)
+        } else {
+            None
+        }
+    }));
+    let _sentry_guard = sentry::init((dsn, sentry_options));
+    sentry::configure_scope(|scope| {
+        scope.set_tag("codename", env!("APP_CODENAME"));
+    });
+
     let app = tauri::Builder::default()
         .plugin(tauri_plugin_opener::init())
         .plugin(tauri_plugin_clipboard_manager::init())
@@ -246,6 +287,9 @@ pub fn run() {
         .manage(commands::AppDataCoordinator::default())
         .manage(glycoprotein_service::GlycoproteinService::default())
         .setup(|app| {
+            if let Ok(enabled) = commands::persisted_sentry_enabled(app.handle()) {
+                set_sentry_enabled(enabled);
+            }
             logger::install_panic_hook(app.handle());
             logger::record_startup_event(app.handle(), "Tauri 应用初始化开始");
             logger::record_startup_event(app.handle(), "主窗口由 Tauri 配置创建");

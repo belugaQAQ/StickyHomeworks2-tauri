@@ -116,6 +116,7 @@ function normalizeSettingsFields(value: unknown): AppSettings {
       | "hideTaskbarIcon"
       | "autoStart"
       | "glycoproteinEnabled"
+      | "sentryEnabled"
       | "windowVisible"
       | "windowTopmost",
   ): boolean => (typeof record[key] === "boolean" ? (record[key] as boolean) : defaults[key]);
@@ -142,6 +143,7 @@ function normalizeSettingsFields(value: unknown): AppSettings {
     homeworkScale: readNumber("homeworkScale"),
     glycoproteinEnabled: readBoolean("glycoproteinEnabled"),
     glycoproteinNodeId: readString("glycoproteinNodeId"),
+    sentryEnabled: readBoolean("sentryEnabled"),
     windowVisible: readBoolean("windowVisible"),
     windowTopmost: readBoolean("windowTopmost"),
   };

@@ -121,7 +121,21 @@ jobs:
         run: cargo test --manifest-path src-tauri/Cargo.toml --lib --no-fail-fast
 
       - name: Build desktop installer
+        env:
+          SENTRY_AUTH_TOKEN: ${{ secrets.SENTRY_AUTH_TOKEN }}
         run: npm run tauri -- build --bundles ${{ matrix.bundles }}
+
+      - name: Upload Rust debug symbols to Sentry
+        shell: bash
+        env:
+          SENTRY_AUTH_TOKEN: ${{ secrets.SENTRY_AUTH_TOKEN }}
+        run: |
+          if [ -z "$SENTRY_AUTH_TOKEN" ]; then
+            echo "SENTRY_AUTH_TOKEN 未配置，跳过后端调试符号上传。"
+            exit 0
+          fi
+          mapfile -t release_dirs < <(find src-tauri/target -maxdepth 3 -type d -name release)
+          npx --yes @sentry/cli debug-files upload --org stickyhomeworks2-n --project sh2n-rust --include-sources "${release_dirs[@]}"
 
       - name: Package unsigned MSIX for Microsoft Store
         if: runner.os == 'Windows'
@@ -275,7 +289,21 @@ jobs:
           PY
 
       - name: Build signed Android APK and AAB
+        env:
+          SENTRY_AUTH_TOKEN: ${{ secrets.SENTRY_AUTH_TOKEN }}
         run: npm run tauri -- android build
+
+      - name: Upload Rust debug symbols to Sentry
+        shell: bash
+        env:
+          SENTRY_AUTH_TOKEN: ${{ secrets.SENTRY_AUTH_TOKEN }}
+        run: |
+          if [ -z "$SENTRY_AUTH_TOKEN" ]; then
+            echo "SENTRY_AUTH_TOKEN 未配置，跳过后端调试符号上传。"
+            exit 0
+          fi
+          mapfile -t release_dirs < <(find src-tauri/target -maxdepth 3 -type d -name release)
+          npx --yes @sentry/cli debug-files upload --org stickyhomeworks2-n --project sh2n-rust --include-sources "${release_dirs[@]}"
 
       - name: Verify Android APK signatures
         shell: bash
@@ -330,7 +358,21 @@ jobs:
         run: npm run tauri -- ios init --ci --skip-targets-install
 
       - name: Build unsigned IPA
+        env:
+          SENTRY_AUTH_TOKEN: ${{ secrets.SENTRY_AUTH_TOKEN }}
         run: npm run tauri -- ios build --no-sign
+
+      - name: Upload Rust debug symbols to Sentry
+        shell: bash
+        env:
+          SENTRY_AUTH_TOKEN: ${{ secrets.SENTRY_AUTH_TOKEN }}
+        run: |
+          if [ -z "$SENTRY_AUTH_TOKEN" ]; then
+            echo "SENTRY_AUTH_TOKEN 未配置，跳过后端调试符号上传。"
+            exit 0
+          fi
+          mapfile -t release_dirs < <(find src-tauri/target -maxdepth 3 -type d -name release)
+          npx --yes @sentry/cli debug-files upload --org stickyhomeworks2-n --project sh2n-rust --include-sources "${release_dirs[@]}"
 
       - name: Upload iOS artifact
         uses: actions/upload-artifact@v4
