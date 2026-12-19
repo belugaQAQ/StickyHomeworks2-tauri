@@ -13,6 +13,7 @@ import { removeGlobalTag, type SettingsMutator, updateAppSettings } from "../dom
 import { importLegacyData as importLegacyAppData, loadAppData, saveAppData } from "../services/app-data";
 import { restoreSnapshot as restoreTimeMachineData } from "../services/time-machine";
 import { createRequestId, logError, logInfo } from "../services/logging";
+import { recordSentryBreadcrumb } from "../services/sentry";
 import { createDefaultAppData, type AppData, type HomeworkRecord, type LegacyImportResult } from "../types/app-data";
 import type { SnapshotSource } from "../types/time-machine";
 import { COMMIT_TIMEOUT_MESSAGE, createSerialCommitQueue } from "./serialCommitQueue";
@@ -57,12 +58,18 @@ export function useHomeworkStore(dependencies: Partial<HomeworkStoreDependencies
         const resolvedSource = typeof source === "function" ? source() : source;
         const savedData = (await saveData(nextData, requestId, resolvedSource)) ?? nextData;
         appData.value = savedData;
+        recordSentryBreadcrumb("app-data", `${operation}.success`, {
+          homeworkCountBefore: before.homeworks.length,
+          homeworkCountAfter: savedData.homeworks.length,
+          snapshotSource: resolvedSource,
+        });
         await logInfo(`${operation}.success`, "应用数据变更已提交", requestId, {
           homeworkCountBefore: before.homeworks.length,
           homeworkCountAfter: savedData.homeworks.length,
           snapshotSource: resolvedSource,
         });
       } catch (error) {
+        recordSentryBreadcrumb("app-data", `${operation}.failure`, { requestId }, "error");
         await logError(`${operation}.failure`, error, requestId);
         throw error;
       }

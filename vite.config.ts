@@ -1,12 +1,16 @@
-import { mkdirSync } from "node:fs";
+import { mkdirSync, readFileSync } from "node:fs";
 import { fileURLToPath } from "node:url";
 import { defineConfig } from "vite";
 import vue from "@vitejs/plugin-vue";
+import { sentryVitePlugin } from "@sentry/vite-plugin";
 
 // @ts-expect-error process is a nodejs global
 const nodeProcess: { platform: string; env: Record<string, string | undefined> } = process;
 // @ts-expect-error process is a nodejs global
 const host = process.env.TAURI_DEV_HOST;
+const packageJson = JSON.parse(readFileSync(new URL("./package.json", import.meta.url), "utf8")) as {
+  version: string;
+};
 
 if (nodeProcess.platform === "win32") {
   const esbuildTempDir = fileURLToPath(new URL("./node_modules/.cache/esbuild-tmp", import.meta.url));
@@ -26,7 +30,23 @@ export default defineConfig(async () => ({
         },
       },
     }),
+    sentryVitePlugin({
+      org: "stickyhomeworks2-n",
+      project: "sh2n-vue",
+      authToken: nodeProcess.env.SENTRY_AUTH_TOKEN,
+      disable: !nodeProcess.env.SENTRY_AUTH_TOKEN,
+      release: {
+        name: `stickyhomeworks2@${packageJson.version}`,
+      },
+      sourcemaps: {
+        filesToDeleteAfterUpload: ["./dist/**/*.map"],
+      },
+    }),
   ],
+
+  build: {
+    sourcemap: "hidden",
+  },
 
   // Vite options tailored for Tauri development and only applied in `tauri dev` or `tauri build`
   //

@@ -27,6 +27,7 @@ export type AppSettings = {
   homeworkScale: number;
   glycoproteinEnabled: boolean;
   glycoproteinNodeId: string;
+  sentryEnabled: boolean;
   windowVisible: boolean;
   windowTopmost: boolean;
 };
@@ -64,6 +65,7 @@ export function createDefaultAppData(): AppData {
       homeworkScale: 100,
       glycoproteinEnabled: false,
       glycoproteinNodeId: createGlycoproteinNodeId(),
+      sentryEnabled: true,
       windowVisible: true,
       windowTopmost: false,
     },

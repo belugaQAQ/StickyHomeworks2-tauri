@@ -19,6 +19,7 @@ export function normalizeSettings(settings: AppSettings): AppSettings {
     hideTaskbarIcon: Boolean(settings.hideTaskbarIcon),
     glycoproteinEnabled: Boolean(settings.glycoproteinEnabled),
     glycoproteinNodeId: settings.glycoproteinNodeId.trim() || createGlycoproteinNodeId(),
+    sentryEnabled: typeof settings.sentryEnabled === "boolean" ? settings.sentryEnabled : true,
     windowVisible: Boolean(settings.windowVisible),
     windowTopmost,
   };

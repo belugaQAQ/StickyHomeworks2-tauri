@@ -509,15 +509,11 @@
 }
 
 .settings-about__icon {
-  display: grid;
-  place-items: center;
+  display: block;
   width: 3.5rem;
   height: 3.5rem;
   flex: 0 0 3.5rem;
-  border-radius: 1rem;
-  background: var(--md-sys-color-primary-container);
-  color: var(--md-sys-color-on-primary-container);
-  font-size: 2rem;
+  object-fit: contain;
 }
 
 .settings-about__group {

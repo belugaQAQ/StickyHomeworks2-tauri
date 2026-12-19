@@ -97,6 +97,8 @@ pub(crate) struct AppSettings {
     pub(crate) glycoprotein_enabled: bool,
     #[serde(default = "default_glycoprotein_node_id", alias = "GlycoproteinNodeId")]
     pub(crate) glycoprotein_node_id: String,
+    #[serde(default = "default_true", alias = "SentryEnabled")]
+    pub(crate) sentry_enabled: bool,
     #[serde(default = "default_true", alias = "IsMainWindowVisible")]
     pub(crate) window_visible: bool,
     #[serde(default, alias = "IsMainWindowTopmost")]
@@ -140,6 +142,7 @@ impl Default for AppSettings {
             homework_scale: default_homework_scale(),
             glycoprotein_enabled: false,
             glycoprotein_node_id: default_glycoprotein_node_id(),
+            sentry_enabled: true,
             window_visible: true,
             window_topmost: false,
             window_x: None,

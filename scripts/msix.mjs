@@ -3,7 +3,7 @@
  */
 import { spawnSync } from "node:child_process";
 import { cpSync, existsSync, mkdirSync, readdirSync, readFileSync, rmSync, statSync, writeFileSync } from "node:fs";
-import { join } from "node:path";
+import { dirname, join } from "node:path";
 import { fileURLToPath } from "node:url";
 
 const projectRoot = fileURLToPath(new URL("..", import.meta.url));
@@ -202,17 +202,28 @@ function resolveSigningThumbprint() {
   return thumbprint.replace(/\s/g, "");
 }
 
+function resolveTauriVersion(tauriConfig) {
+  const configured = tauriConfig.version;
+  if (typeof configured === "string" && configured.endsWith(".json")) {
+    const referencedPath = join(dirname(tauriConfigPath), configured);
+    const referenced = JSON.parse(readFileSync(referencedPath, "utf8"));
+    return referenced.version;
+  }
+  return configured;
+}
+
 function main() {
   const wantsSignature = process.argv.includes("--sign");
 
   const tauriConfig = JSON.parse(readFileSync(tauriConfigPath, "utf8"));
-  const version = toMsixVersion(tauriConfig.version);
+  const rawVersion = resolveTauriVersion(tauriConfig);
+  const version = toMsixVersion(rawVersion);
   const architecture = process.env.MSIX_ARCH ?? "x64";
 
   info("MSIX 打包");
   info(`  Identity : ${IDENTITY.name}`);
   info(`  Publisher: ${IDENTITY.publisher}`);
-  info(`  Version  : ${version}（由 ${tauriConfig.version} 推导）`);
+  info(`  Version  : ${version}（由 ${rawVersion} 推导）`);
   info(`  架构     : ${architecture}`);
   info(`  签名     : ${wantsSignature ? "是（本地测试，不可提交 Store）" : "否（可直接提交 Store）"}`);
 

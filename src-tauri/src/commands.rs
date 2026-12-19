@@ -50,6 +50,7 @@ pub(crate) fn load_app_data(
     if let Err(error) = write_app_data(&directory, &mut data) {
         let _ = record_error(&app, "app-data.normalize", error, request_id.clone());
     }
+    crate::set_sentry_enabled(data.settings.sentry_enabled);
     record_info(&app, "app-data.load", "应用数据加载完成", request_id);
     Ok(data)
 }
@@ -74,6 +75,10 @@ fn load_current_app_data(app: &AppHandle, request_id: Option<String>) -> Result<
 
 pub(crate) fn persisted_window_visibility(app: &AppHandle) -> Result<bool, String> {
     Ok(load_current_app_data(app, None)?.settings.window_visible)
+}
+
+pub(crate) fn persisted_sentry_enabled(app: &AppHandle) -> Result<bool, String> {
+    Ok(load_current_app_data(app, None)?.settings.sentry_enabled)
 }
 
 pub(crate) fn set_persisted_window_visibility(
@@ -109,6 +114,7 @@ pub(crate) async fn save_app_data(
             app_data_directory(&app).map_err(|error| record_error(&app, "app-data.path", error, request_id.clone()))?;
         // 先归一化再比较，否则比较的是未归一化的输入，会产生假的历史记录。
         normalize_app_data(&mut data);
+        crate::set_sentry_enabled(data.settings.sentry_enabled);
         write_app_data_preserving_profile(&directory, &mut data, &previous.homeworks)
             .map_err(|error| record_error(&app, "app-data.save", error, request_id.clone()))?;
         record_after_change(&app, &directory, &previous, &data, source, request_id.clone());
@@ -148,6 +154,7 @@ pub(crate) async fn import_legacy_data_contents(
         let directory = app_data_directory(&app)
             .map_err(|error| record_error(&app, "legacy-import.path", error, request_id.clone()))?;
         normalize_app_data(&mut result.data);
+        crate::set_sentry_enabled(result.data.settings.sentry_enabled);
         write_app_data(&directory, &mut result.data)
             .map_err(|error| record_error(&app, "legacy-import.save", error, request_id.clone()))?;
         record_after_change(
@@ -590,6 +597,7 @@ fn record_info(app: &AppHandle, operation: &str, message: &str, request_id: Opti
     );
 }
 fn record_error(app: &AppHandle, operation: &str, error: String, request_id: Option<String>) -> String {
+    crate::report_sentry_error(operation, &error, request_id.as_deref());
     let _ = append_event(
         app,
         LogEvent {
