@@ -4,8 +4,20 @@ import { router } from "./router";
 import "./m3e";
 import "./styles/base.css";
 import { installGlobalErrorHandlers } from "./services/logging";
+import { installM3eMotionPatches } from "./m3e-internals";
 
-const NON_TEXT_INPUT_TYPES = new Set(["button", "checkbox", "color", "file", "hidden", "image", "radio", "range", "reset", "submit"]);
+const NON_TEXT_INPUT_TYPES = new Set([
+  "button",
+  "checkbox",
+  "color",
+  "file",
+  "hidden",
+  "image",
+  "radio",
+  "range",
+  "reset",
+  "submit",
+]);
 
 function isEditableContextTarget(event: Event): boolean {
   // 通过 composedPath() 穿透 M3E Shadow DOM，保留原生输入框与 Tiptap 编辑器的右键菜单。
@@ -28,4 +40,5 @@ function installContextMenuGuard(): void {
 
 installGlobalErrorHandlers();
 installContextMenuGuard();
+installM3eMotionPatches();
 createApp(App).use(router).mount("#app");
