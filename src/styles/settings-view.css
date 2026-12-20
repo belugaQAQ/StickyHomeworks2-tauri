@@ -140,7 +140,13 @@
   --m3e-list-item-container-color: var(--app-surface-low, var(--md-sys-color-surface-container-low));
   --m3e-list-container-shape: var(--md-sys-shape-corner-large, 0.75rem);
   border-radius: var(--md-sys-shape-corner-large, 0.75rem);
-  overflow: hidden;
+  /* 用 clip 保留圆角裁剪但不创建滚动容器，避免配合全局 overscroll-behavior: none 截断滚轮事件。 */
+  overflow: clip;
+}
+
+.settings-about__links-list,
+.settings-about__contributors-panel m3e-list {
+  overflow-y: visible;
 }
 
 .settings-navigation__item--active {
