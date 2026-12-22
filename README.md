@@ -66,6 +66,17 @@ npm run build
 npm run tauri build
 ```
 
+### 版本管理
+
+版本号与版本代号以根目录 `package.json` 的 `version`、`codename` 字段为单一来源：
+
+1. 修改 `package.json` 中的 `version`、`codename`
+2. 运行同步脚本
+
+```bash
+npm run version:sync
+```
+
 ## 技术栈与目录
 
 - [Tauri 2](https://tauri.app/)：桌面与移动运行时
