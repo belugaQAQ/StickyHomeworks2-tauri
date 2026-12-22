@@ -4,6 +4,7 @@ import { router } from "./router";
 import "./m3e";
 import "./styles/base.css";
 import { installGlobalErrorHandlers } from "./services/logging";
+import { initFrontendSentry } from "./services/sentry";
 import { installM3eMotionPatches } from "./m3e-internals";
 
 const NON_TEXT_INPUT_TYPES = new Set([
@@ -41,4 +42,9 @@ function installContextMenuGuard(): void {
 installGlobalErrorHandlers();
 installContextMenuGuard();
 installM3eMotionPatches();
-createApp(App).use(router).mount("#app");
+
+const app = createApp(App);
+initFrontendSentry(app);
+
+app.use(router);
+app.mount("#app");
