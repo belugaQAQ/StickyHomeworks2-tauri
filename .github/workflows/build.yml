@@ -293,7 +293,7 @@ jobs:
       - name: Build signed Android APK and AAB
         env:
           SENTRY_AUTH_TOKEN: ${{ secrets.SENTRY_AUTH_TOKEN }}
-        run: npm run tauri -- android build
+        run: npm run tauri -- android build --split-per-abi
 
       - name: Upload Rust debug symbols to Sentry
         shell: bash
