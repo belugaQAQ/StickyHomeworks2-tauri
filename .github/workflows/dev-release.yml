@@ -291,6 +291,34 @@ jobs:
           path.write_text(text)
           PY
 
+      - name: Configure bindgen for Android NDK
+        shell: bash
+        run: |
+          set -euo pipefail
+          ndk_dir="${ANDROID_NDK_HOME:-${NDK_HOME:-}}"
+          if [ -z "$ndk_dir" ] && [ -d "$ANDROID_HOME/ndk" ]; then
+            ndk_dir="$(find "$ANDROID_HOME/ndk" -mindepth 1 -maxdepth 1 -type d | sort -V | tail -n 1)"
+          fi
+          if [ -z "$ndk_dir" ] || [ ! -d "$ndk_dir" ]; then
+            echo "未找到 Android NDK 目录" >&2
+            exit 1
+          fi
+          toolchain_dir="$ndk_dir/toolchains/llvm/prebuilt/linux-x86_64"
+          sysroot="$toolchain_dir/sysroot"
+          echo "Using NDK for bindgen: $ndk_dir"
+          libclang_file="$(find "$toolchain_dir" -maxdepth 3 -name 'libclang.so*' -print 2>/dev/null | head -n 1 || true)"
+          if [ -n "$libclang_file" ]; then
+            echo "LIBCLANG_PATH=$(dirname "$libclang_file")" >> "$GITHUB_ENV"
+            echo "Found NDK libclang: $libclang_file"
+          fi
+          # 避免 bindgen 解析头文件时误用宿主机 /usr/include。
+          cat >> "$GITHUB_ENV" <<EOF
+          BINDGEN_EXTRA_CLANG_ARGS_aarch64_linux_android=--sysroot=$sysroot --target=aarch64-linux-android24
+          BINDGEN_EXTRA_CLANG_ARGS_armv7_linux_androideabi=--sysroot=$sysroot --target=armv7a-linux-androideabi24
+          BINDGEN_EXTRA_CLANG_ARGS_i686_linux_android=--sysroot=$sysroot --target=i686-linux-android24
+          BINDGEN_EXTRA_CLANG_ARGS_x86_64_linux_android=--sysroot=$sysroot --target=x86_64-linux-android24
+          EOF
+
       - name: Build signed Android APK and AAB
         env:
           SENTRY_AUTH_TOKEN: ${{ secrets.SENTRY_AUTH_TOKEN }}
@@ -362,6 +390,14 @@ jobs:
 
       - name: Initialize iOS target
         run: npm run tauri -- ios init --ci --skip-targets-install
+
+      - name: Configure bindgen for iOS SDK
+        shell: bash
+        run: |
+          set -euo pipefail
+          ios_sdk="$(xcrun --sdk iphoneos --show-sdk-path)"
+          echo "Using iOS SDK for bindgen: $ios_sdk"
+          echo "BINDGEN_EXTRA_CLANG_ARGS_aarch64_apple_ios=--target=arm64-apple-ios -isysroot $ios_sdk" >> "$GITHUB_ENV"
 
       - name: Build unsigned IPA
         env:

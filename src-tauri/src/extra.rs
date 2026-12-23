@@ -2,7 +2,7 @@
 
 use std::time::{Duration, Instant};
 
-use rquickjs::{Context, Function, Runtime};
+use rquickjs::{Context, Error, Function, Runtime};
 
 #[allow(dead_code)]
 pub(crate) const DEFAULT_MEMORY_LIMIT_BYTES: usize = 8 * 1024 * 1024;
@@ -26,7 +26,17 @@ pub(crate) fn run_smoke_script(source: &str, memory_limit: usize, timeout: Durat
             .set("__sh2_echo", echo)
             .map_err(|error| error.to_string())?;
 
-        ctx.eval::<String, _>(source).map_err(|error| error.to_string())
+        match ctx.eval::<String, _>(source) {
+            Ok(value) => Ok(value),
+            Err(Error::Exception) => {
+                let caught = ctx.catch();
+                Err(caught
+                    .as_exception()
+                    .and_then(|exception| exception.message())
+                    .unwrap_or_else(|| format!("{caught:?}")))
+            }
+            Err(error) => Err(error.to_string()),
+        }
     })
 }
 
