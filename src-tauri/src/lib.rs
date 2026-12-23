@@ -2,6 +2,7 @@ mod commands;
 mod data;
 mod diagnostic_archive;
 mod diagnostics;
+mod extra;
 mod glycoprotein_service;
 mod legacy_import;
 mod logger;
