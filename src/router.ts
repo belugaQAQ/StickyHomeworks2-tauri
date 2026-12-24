@@ -7,6 +7,7 @@ import {
 } from "vue-router";
 import SettingsLayout from "./layouts/SettingsLayout.vue";
 import { settingsSectionComponents, settingsRouteName, settingsSections } from "./settings/sections";
+import ExtraPageView from "./views/ExtraPageView.vue";
 import HomeworksView from "./views/HomeworksView.vue";
 import SettingsIndexView from "./views/SettingsIndexView.vue";
 import TemplatesView from "./views/TemplatesView.vue";
@@ -36,6 +37,7 @@ export const router = createRouter({
     { path: "/tray-menu", name: "tray-menu", component: TrayMenuView },
     { path: "/templates", name: "templates", component: TemplatesView },
     { path: "/time-machine", name: "time-machine", component: TimeMachineView },
+    { path: "/extra/:pluginId", name: "extra-page", component: ExtraPageView },
     {
       path: "/settings",
       component: SettingsLayout,

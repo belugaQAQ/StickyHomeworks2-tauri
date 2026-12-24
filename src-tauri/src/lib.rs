@@ -286,12 +286,26 @@ pub fn run() {
     }));
     let app = app
         .manage(commands::AppDataCoordinator::default())
+        .manage(extra::ExtraManager::default())
         .manage(glycoprotein_service::GlycoproteinService::default())
+        .register_uri_scheme_protocol("extra", |context, request| {
+            let app = context.app_handle();
+            let manager = app.state::<extra::ExtraManager>();
+            let safe_mode = manager.is_safe_mode(app);
+            match app.path().app_data_dir() {
+                Ok(dir) => extra::protocol::handle_extra_protocol(&extra::registry::extras_root(&dir), safe_mode, &request),
+                Err(_) => tauri::http::Response::builder()
+                    .status(tauri::http::StatusCode::INTERNAL_SERVER_ERROR)
+                    .body(b"app data dir unavailable".to_vec())
+                    .expect("static response should build"),
+            }
+        })
         .setup(|app| {
             if let Ok(enabled) = commands::persisted_sentry_enabled(app.handle()) {
                 set_sentry_enabled(enabled);
             }
             logger::install_panic_hook(app.handle());
+            app.state::<extra::ExtraManager>().on_startup(app.handle());
             logger::record_startup_event(app.handle(), "Tauri 应用初始化开始");
             logger::record_startup_event(app.handle(), "主窗口由 Tauri 配置创建");
             #[cfg(desktop)]
@@ -335,6 +349,22 @@ pub fn run() {
             commands::diagnostic_report,
             commands::export_diagnostic_bundle,
             commands::clear_diagnostic_logs,
+            extra::extra_status,
+            extra::extra_set_safe_mode,
+            extra::extra_mark_startup_ok,
+            extra::extra_inspect_package,
+            extra::extra_inspect_package_path,
+            extra::extra_inspect_directory,
+            extra::extra_inspect_installed,
+            extra::extra_install_package,
+            extra::extra_install_package_path,
+            extra::extra_install_directory,
+            extra::extra_set_enabled,
+            extra::extra_uninstall,
+            extra::extra_active_css_injections,
+            extra::extra_storage_get,
+            extra::extra_storage_set,
+            extra::extra_log_event,
         ])
         .build(tauri::generate_context!())
         .expect("error while building tauri application");

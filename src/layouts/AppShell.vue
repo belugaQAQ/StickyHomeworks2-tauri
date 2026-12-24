@@ -15,7 +15,8 @@ import { hideWebKitGtkDialog, useWebKitGtkDialogExit } from "../composables/useW
 import { patchM3eAttributes } from "../m3e-internals";
 import { routeTransitionName } from "../router";
 import type { ImportedAssignment } from "../domain/homework";
-import { logInfo } from "../services/logging";
+import { activeNavExtras, initializeExtraRuntime, markExtraStartupOk } from "../services/extra";
+import { logError, logInfo } from "../services/logging";
 import type { AppSettings } from "../types/app-data";
 import { describeError } from "../utils/error-message";
 import "../styles/app-shell.css";
@@ -23,6 +24,7 @@ import "../styles/app-shell.css";
 const HomeworkEditorDialog = defineAsyncComponent(() => import("../components/HomeworkEditorDialog.vue"));
 
 type NavigationItem = "homeworks" | "templates" | "time-machine" | "settings";
+type ActiveNavigation = NavigationItem | "extra";
 
 const route = useRoute();
 const router = useRouter();
@@ -87,18 +89,34 @@ const navigationItems: Array<{ id: NavigationItem; label: string; hint: string }
   { id: "settings", label: "设置", hint: "settings" },
 ];
 
-const activeNavigation = computed<NavigationItem>(() => {
+const activeNavigation = computed<ActiveNavigation>(() => {
   if (route.path.startsWith("/settings")) return "settings";
+  if (route.path.startsWith("/extra/")) return "extra";
   if (route.path === "/templates") return "templates";
   if (route.path === "/time-machine") return "time-machine";
   return "homeworks";
 });
 
-const currentTitle = computed(
-  () => navigationItems.find((item) => item.id === activeNavigation.value)?.label ?? appData.value.settings.title,
-);
+const activeExtraPlugin = computed(() => {
+  if (!route.path.startsWith("/extra/")) return undefined;
+  const pluginId = decodeURIComponent(String(route.params.pluginId ?? ""));
+  return activeNavExtras.value.find((plugin) => plugin.manifest.id === pluginId);
+});
 
-const currentContext = computed(() => (activeNavigation.value === "homeworks" ? "今日任务" : currentTitle.value));
+const currentTitle = computed(() => {
+  if (activeExtraPlugin.value) {
+    return activeExtraPlugin.value.manifest.frontend?.navTitle || activeExtraPlugin.value.manifest.name;
+  }
+  return navigationItems.find((item) => item.id === activeNavigation.value)?.label ?? appData.value.settings.title;
+});
+
+const currentContext = computed(() =>
+  activeExtraPlugin.value
+    ? currentTitle.value
+    : activeNavigation.value === "homeworks"
+      ? "今日任务"
+      : currentTitle.value,
+);
 
 const {
   editorDialog,
@@ -193,6 +211,12 @@ function selectNavigation(id: NavigationItem) {
   void router.push(path);
   isDrawerOpen.value = false;
   logInfo("navigation.select", `已进入导航：${id}`);
+}
+
+function selectExtraPlugin(pluginId: string) {
+  void router.push(`/extra/${encodeURIComponent(pluginId)}`);
+  isDrawerOpen.value = false;
+  logInfo("navigation.extra.select", `已进入 Extra 插件：${pluginId}`);
 }
 
 function openCreateHomework() {
@@ -291,6 +315,12 @@ watch(isWindowUnlocked, (unlocked) => {
 onMounted(async () => {
   await startAppBootstrap();
   startExpiredHomeworkCleanup();
+  try {
+    await initializeExtraRuntime();
+    await markExtraStartupOk();
+  } catch (error) {
+    void logError("extra.initialize.failure", error);
+  }
 
   // 等 M3E 组件挂载完再补 attribute；property → attribute 的原因见 m3e-internals。
   await nextTick();
@@ -355,6 +385,18 @@ onUnmounted(() => {
             <m3e-icon slot="icon" :name="item.hint" :filled="activeNavigation === item.id"></m3e-icon>
             <span slot="label">{{ item.label }}</span>
           </m3e-nav-menu-item>
+          <template v-if="activeNavExtras.length > 0">
+            <m3e-divider inset></m3e-divider>
+            <m3e-nav-menu-item
+              v-for="plugin in activeNavExtras"
+              :key="plugin.manifest.id"
+              :selected="route.path === `/extra/${encodeURIComponent(plugin.manifest.id)}`"
+              @click="selectExtraPlugin(plugin.manifest.id)"
+            >
+              <m3e-icon slot="icon" :name="plugin.manifest.frontend?.navIcon || 'extension'"></m3e-icon>
+              <span slot="label">{{ plugin.manifest.frontend?.navTitle || plugin.manifest.name }}</span>
+            </m3e-nav-menu-item>
+          </template>
         </m3e-nav-menu>
       </aside>
 

@@ -846,3 +846,171 @@
   --m3e-list-item-padding-block: 0.5rem;
   --m3e-list-item-padding-inline: 1rem;
 }
+
+.settings-extras__notice p {
+  margin: 0;
+  color: var(--md-sys-color-on-surface-variant);
+  line-height: 1.5;
+}
+
+.settings-extras__empty {
+  margin: 0;
+  color: var(--md-sys-color-on-surface-variant);
+}
+
+.settings-extras__list {
+  display: grid;
+  gap: 0.75rem;
+}
+
+.settings-extras__card-body {
+  display: grid;
+  gap: 0.75rem;
+}
+
+.settings-extras__card-header {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 1rem;
+}
+
+.settings-extras__identity {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 0.5rem;
+  min-width: 0;
+}
+
+.settings-extras__identity code,
+.extra-inject-dialog__meta code,
+.extra-inject-dialog__files code {
+  font-family: var(--app-monospace-font-family);
+  font-size: 0.8125rem;
+  color: var(--md-sys-color-on-surface-variant);
+  overflow-wrap: anywhere;
+}
+
+.settings-extras__desc {
+  margin: 0;
+  color: var(--md-sys-color-on-surface-variant);
+  line-height: 1.5;
+}
+
+.settings-extras__actions {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 0.5rem;
+}
+
+.extra-badge {
+  display: inline-flex;
+  align-items: center;
+  padding: 0.125rem 0.5rem;
+  border-radius: 999px;
+  font-size: 0.75rem;
+  font-weight: 600;
+  line-height: 1.4;
+}
+
+.extra-badge--warning {
+  background: color-mix(in srgb, var(--md-sys-color-tertiary, #7d5260) 18%, transparent);
+  color: var(--md-sys-color-tertiary, #7d5260);
+}
+
+.extra-badge--critical {
+  background: color-mix(in srgb, var(--md-sys-color-error) 16%, transparent);
+  color: var(--md-sys-color-error);
+}
+
+.extra-inject-dialog__body {
+  display: grid;
+  gap: 0.875rem;
+  max-width: min(34rem, calc(100vw - 4rem));
+}
+
+.extra-inject-dialog__meta {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 0.5rem;
+  margin: 0;
+}
+
+.extra-inject-dialog__warning {
+  display: grid;
+  gap: 0.375rem;
+  padding: 0.75rem 0.875rem;
+  border-radius: 0.75rem;
+  background: color-mix(in srgb, var(--md-sys-color-tertiary, #7d5260) 12%, transparent);
+  color: var(--md-sys-color-on-surface);
+  font-size: 0.875rem;
+  line-height: 1.5;
+}
+
+.extra-inject-dialog__warning--critical {
+  background: color-mix(in srgb, var(--md-sys-color-error) 12%, transparent);
+}
+
+.extra-inject-dialog__warning p {
+  margin: 0;
+}
+
+.extra-inject-dialog__note {
+  color: var(--md-sys-color-on-surface-variant);
+  font-size: 0.8125rem;
+}
+
+.extra-inject-dialog__section {
+  display: grid;
+  gap: 0.375rem;
+}
+
+.extra-inject-dialog__label {
+  color: var(--md-sys-color-on-surface-variant);
+  font-size: 0.8125rem;
+  font-weight: 600;
+}
+
+.extra-inject-dialog__reason {
+  margin: 0;
+  color: var(--md-sys-color-on-surface);
+  font-size: 0.875rem;
+  line-height: 1.5;
+}
+
+.extra-inject-dialog__files {
+  display: grid;
+  gap: 0.375rem;
+  margin: 0;
+  padding: 0;
+  list-style: none;
+}
+
+.extra-inject-dialog__files li {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 0.5rem;
+}
+
+.extra-inject-dialog__file-meta {
+  color: var(--md-sys-color-on-surface-variant);
+  font-size: 0.75rem;
+}
+
+.extra-inject-dialog__ack {
+  display: flex;
+  align-items: center;
+  gap: 0.5rem;
+  color: var(--md-sys-color-on-surface);
+  font-size: 0.875rem;
+  cursor: pointer;
+}
+
+.extra-inject-dialog__ack input[type="checkbox"] {
+  width: 1rem;
+  height: 1rem;
+  accent-color: var(--md-sys-color-error);
+}

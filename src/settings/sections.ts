@@ -3,6 +3,7 @@ import SettingsAboutView from "../views/SettingsAboutView.vue";
 import SettingsBoardView from "../views/SettingsBoardView.vue";
 import SettingsDiagnosticsView from "../views/SettingsDiagnosticsView.vue";
 import SettingsExpiryView from "../views/SettingsExpiryView.vue";
+import SettingsExtrasView from "../views/SettingsExtrasView.vue";
 import SettingsGeneralView from "../views/SettingsGeneralView.vue";
 import SettingsGlycoproteinView from "../views/SettingsGlycoproteinView.vue";
 import SettingsImportView from "../views/SettingsImportView.vue";
@@ -54,6 +55,15 @@ export const settingsSections: readonly SettingsSection[] = [
     depth: 1,
   },
   {
+    id: "extras",
+    path: "/settings/extras",
+    title: "Extra 插件",
+    detail: "管理全平台扩展与注入权限",
+    icon: "extension",
+    experimental: true,
+    depth: 1,
+  },
+  {
     id: "import",
     path: "/settings/import",
     title: "导入旧版数据",
@@ -82,6 +92,7 @@ export const settingsSectionComponents: Readonly<Record<string, Component>> = {
   "/settings/expiry": SettingsExpiryView,
   "/settings/board": SettingsBoardView,
   "/settings/glycoprotein": SettingsGlycoproteinView,
+  "/settings/extras": SettingsExtrasView,
   "/settings/import": SettingsImportView,
   "/settings/diagnostics": SettingsDiagnosticsView,
   "/settings/about": SettingsAboutView,
