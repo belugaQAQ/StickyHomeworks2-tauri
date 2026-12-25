@@ -1,4 +1,4 @@
-//! `extra://` 自定义协议：只读托管已启用插件的 `pkg/frontend/` 静态资源。
+//! `extra://` 自定义协议：只读托管已启用扩展的 `pkg/frontend/` 静态资源。
 
 use std::fs;
 use std::path::Path;
@@ -7,6 +7,8 @@ use tauri::http::{header, Request, Response, StatusCode};
 
 use super::manifest::{validate_plugin_id, validate_relative_path};
 use super::registry::{plugin_pkg_dir, read_registry};
+
+const EXTRA_SANDBOX_CSP: &str = "default-src 'self' data: blob:; script-src 'self'; style-src 'self' 'unsafe-inline'; img-src 'self' data: blob:; font-src 'self' data:; media-src 'self' data: blob:; connect-src 'none'; object-src 'none'; base-uri 'self'; form-action 'self'";
 
 /// 解析跨端自定义协议请求路径：
 /// - `extra://<plugin-id>/<path>`（host 为 plugin-id）
@@ -60,6 +62,7 @@ pub(crate) fn handle_extra_protocol(
         .status(StatusCode::OK)
         .header(header::CONTENT_TYPE, content_type_for(&canonical_file))
         .header(header::CACHE_CONTROL, "no-store")
+        .header(header::CONTENT_SECURITY_POLICY, EXTRA_SANDBOX_CSP)
         .header("X-Content-Type-Options", "nosniff")
         .body(body)
         .unwrap_or_else(|_| text_response(StatusCode::INTERNAL_SERVER_ERROR, "response error"))
@@ -122,7 +125,7 @@ fn text_response(status: StatusCode, message: &str) -> Response<Vec<u8>> {
 
 #[cfg(test)]
 mod tests {
-    use super::parse_request_target;
+    use super::*;
 
     #[test]
     fn parses_cross_platform_extra_urls() {
@@ -139,5 +142,13 @@ mod tests {
             Some(("com.example.demo".to_owned(), "index.html".to_owned()))
         );
         assert_eq!(parse_request_target(Some("localhost"), "/only-id"), None);
+    }
+
+    #[test]
+    fn sandbox_csp_blocks_direct_network_and_eval() {
+        assert!(EXTRA_SANDBOX_CSP.contains("connect-src 'none'"));
+        assert!(EXTRA_SANDBOX_CSP.contains("script-src 'self'"));
+        assert!(EXTRA_SANDBOX_CSP.contains("object-src 'none'"));
+        assert!(!EXTRA_SANDBOX_CSP.contains("unsafe-eval"));
     }
 }

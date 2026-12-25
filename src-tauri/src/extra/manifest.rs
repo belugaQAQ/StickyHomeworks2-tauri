@@ -1,12 +1,10 @@
-//! Extra 插件清单（`manifest.json`）数据结构与安全校验。
+//! 扩展清单（`manifest.json`）数据结构与安全校验。
 
 use serde::{Deserialize, Serialize};
 
 pub(crate) const PERMISSION_INJECT_CSS: &str = "ui:inject-css";
 pub(crate) const PERMISSION_INJECT_JS: &str = "ui:inject-js";
-pub(crate) const PERMISSION_UI_NAV: &str = "ui:nav";
 pub(crate) const PERMISSION_STORAGE_OWN: &str = "storage:own";
-pub(crate) const PERMISSION_SETTINGS_READ: &str = "settings:read";
 
 #[derive(Clone, Debug, Deserialize, PartialEq, Eq, Serialize)]
 #[serde(rename_all = "camelCase")]
@@ -30,7 +28,7 @@ pub(crate) struct ExtraManifest {
     pub(crate) backend: Option<BackendConfig>,
     #[serde(default)]
     pub(crate) inject: Option<InjectConfig>,
-    /// 预留给后续插件市场开发者签名验签；第一版不做强制验签。
+    /// 预留给后续扩展市场开发者签名验签；第一版不做强制验签。
     #[serde(default)]
     pub(crate) signature: Option<String>,
 }
@@ -79,17 +77,17 @@ impl ExtraManifest {
 
         validate_plugin_id(&self.id)?;
         if self.name.is_empty() {
-            return Err("插件名称不能为空".to_owned());
+            return Err("扩展名称不能为空".to_owned());
         }
         if self.version.is_empty() {
-            return Err("插件版本不能为空".to_owned());
+            return Err("扩展版本不能为空".to_owned());
         }
 
         if let Some(min_version) = self.min_host_version.as_deref() {
             let min_version = min_version.trim();
             if !min_version.is_empty() && compare_semver(host_version, min_version) == Some(std::cmp::Ordering::Less) {
                 return Err(format!(
-                    "插件要求宿主版本 >= {min_version}，当前版本为 {host_version}"
+                    "扩展要求宿主版本 >= {min_version}，当前版本为 {host_version}"
                 ));
             }
         }
@@ -134,16 +132,16 @@ impl ExtraManifest {
             }
             if !inject.css.is_empty() && !has_css_perm {
                 return Err(format!(
-                    "插件包含 inject.css 文件，但未在 permissions 中声明 {PERMISSION_INJECT_CSS}"
+                    "扩展包含 inject.css 文件，但未在 permissions 中声明 {PERMISSION_INJECT_CSS}"
                 ));
             }
             if !inject.js.is_empty() && !has_js_perm {
                 return Err(format!(
-                    "插件包含 inject.js 文件，但未在 permissions 中声明 {PERMISSION_INJECT_JS}"
+                    "扩展包含 inject.js 文件，但未在 permissions 中声明 {PERMISSION_INJECT_JS}"
                 ));
             }
         } else if has_css_perm || has_js_perm {
-            return Err("声明了注入权限的插件必须提供 inject 配置并显式列出注入文件".to_owned());
+            return Err("声明了注入权限的扩展必须提供 inject 配置并显式列出注入文件".to_owned());
         }
 
         if has_css_perm && self.inject.as_ref().is_none_or(|inject| inject.css.is_empty()) {
@@ -171,11 +169,6 @@ impl ExtraManifest {
         list
     }
 
-    pub(crate) fn has_inject(&self) -> bool {
-        self.has_permission(PERMISSION_INJECT_CSS) || self.has_permission(PERMISSION_INJECT_JS)
-    }
-
-    #[allow(dead_code)]
     pub(crate) fn has_js_inject(&self) -> bool {
         self.has_permission(PERMISSION_INJECT_JS)
     }
@@ -183,16 +176,16 @@ impl ExtraManifest {
 
 pub(crate) fn validate_plugin_id(id: &str) -> Result<(), String> {
     if id.len() < 3 || id.len() > 64 {
-        return Err("插件 ID 长度必须在 3～64 个字符之间".to_owned());
+        return Err("扩展 ID 长度必须在 3～64 个字符之间".to_owned());
     }
     if id.contains("..") {
-        return Err("插件 ID 不能包含连续点号".to_owned());
+        return Err("扩展 ID 不能包含连续点号".to_owned());
     }
     if !id
         .bytes()
         .all(|b| b.is_ascii_lowercase() || b.is_ascii_digit() || b == b'.' || b == b'-' || b == b'_')
     {
-        return Err("插件 ID 仅允许小写字母、数字、点、短横线和下划线".to_owned());
+        return Err("扩展 ID 仅允许小写字母、数字、点、短横线和下划线".to_owned());
     }
     Ok(())
 }
@@ -203,14 +196,14 @@ pub(crate) fn validate_relative_path(raw: &str, required_prefix: Option<&str>) -
         return Err("路径不能为空".to_owned());
     }
     if trimmed.contains('\\') || trimmed.contains(':') || trimmed.starts_with('/') {
-        return Err(format!("不允许的插件内路径：{trimmed}"));
+        return Err(format!("不允许的扩展内路径：{trimmed}"));
     }
     if trimmed.contains("://") {
         return Err(format!("禁止引用远程 URL：{trimmed}"));
     }
     let parts: Vec<&str> = trimmed.split('/').collect();
     if parts.iter().any(|part| part.is_empty() || *part == "." || *part == "..") {
-        return Err(format!("插件内路径不合法：{trimmed}"));
+        return Err(format!("扩展内路径不合法：{trimmed}"));
     }
     if let Some(prefix) = required_prefix {
         if !trimmed.starts_with(prefix) {
@@ -275,7 +268,8 @@ mod tests {
 
         manifest.validate("0.2.0").expect("manifest should be valid");
         assert_eq!(manifest.permissions, vec!["ui:nav", "storage:own"]);
-        assert!(!manifest.has_inject());
+        assert!(!manifest.has_js_inject());
+        assert!(!manifest.has_permission(PERMISSION_INJECT_CSS));
     }
 
     #[test]

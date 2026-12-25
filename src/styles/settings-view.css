@@ -847,12 +847,6 @@
   --m3e-list-item-padding-inline: 1rem;
 }
 
-.settings-extras__notice p {
-  margin: 0;
-  color: var(--md-sys-color-on-surface-variant);
-  line-height: 1.5;
-}
-
 .settings-extras__empty {
   margin: 0;
   color: var(--md-sys-color-on-surface-variant);
@@ -938,27 +932,9 @@
   margin: 0;
 }
 
-.extra-inject-dialog__warning {
-  display: grid;
-  gap: 0.375rem;
-  padding: 0.75rem 0.875rem;
-  border-radius: 0.75rem;
-  background: color-mix(in srgb, var(--md-sys-color-tertiary, #7d5260) 12%, transparent);
-  color: var(--md-sys-color-on-surface);
-  font-size: 0.875rem;
-  line-height: 1.5;
-}
-
-.extra-inject-dialog__warning--critical {
-  background: color-mix(in srgb, var(--md-sys-color-error) 12%, transparent);
-}
-
-.extra-inject-dialog__warning p {
-  margin: 0;
-}
-
 .extra-inject-dialog__note {
-  color: var(--md-sys-color-on-surface-variant);
+  margin: 0.5rem 0 0;
+  opacity: 0.85;
   font-size: 0.8125rem;
 }
 

@@ -19,7 +19,6 @@ const emptyStatus: ExtraStatus = {
 };
 
 export const extraStatus = ref<ExtraStatus>({ ...emptyStatus });
-export const extraDisabledNotice = ref<string[]>([]);
 
 export const activeNavExtras = computed(() => {
   if (extraStatus.value.safeMode) return [];
@@ -75,14 +74,10 @@ export async function refreshExtraStatus(): Promise<ExtraStatus> {
 export async function syncExtraCssInjections(): Promise<ActiveCssInjectionsResult> {
   if (!isTauri()) {
     clearAllCssInjections();
-    return { safeMode: false, items: [], disabledForHashMismatch: [] };
+    return { safeMode: false, items: [] };
   }
   const result = await invoke<ActiveCssInjectionsResult>("extra_active_css_injections");
   applyActiveCssInjections(result.items);
-  if (result.disabledForHashMismatch.length > 0) {
-    extraDisabledNotice.value = result.disabledForHashMismatch;
-    await refreshExtraStatus();
-  }
   return result;
 }
 
@@ -105,32 +100,33 @@ export async function setExtraSafeMode(enabled: boolean): Promise<ExtraStatus> {
 }
 
 export async function inspectExtraPackage(packageBase64: string): Promise<PackageInspection> {
-  if (!isTauri()) throw new Error("Extra 插件仅可在 Tauri 应用中安装。");
+  if (!isTauri()) throw new Error("扩展仅可在 Tauri 应用中安装。");
   return invoke<PackageInspection>("extra_inspect_package", { packageBase64 });
 }
 
 export async function inspectExtraPackagePath(path: string): Promise<PackageInspection> {
-  if (!isTauri()) throw new Error("Extra 插件仅可在 Tauri 应用中安装。");
+  if (!isTauri()) throw new Error("扩展仅可在 Tauri 应用中安装。");
   return invoke<PackageInspection>("extra_inspect_package_path", { path });
 }
 
 export async function inspectExtraDirectory(dirPath: string): Promise<PackageInspection> {
-  if (!isTauri()) throw new Error("Extra 插件仅可在 Tauri 应用中安装。");
+  if (!isTauri()) throw new Error("扩展仅可在 Tauri 应用中安装。");
   return invoke<PackageInspection>("extra_inspect_directory", { dirPath });
 }
 
 export async function inspectInstalledExtra(pluginId: string): Promise<PackageInspection> {
-  if (!isTauri()) throw new Error("Extra 插件仅可在 Tauri 应用中管理。");
+  if (!isTauri()) throw new Error("扩展仅可在 Tauri 应用中管理。");
   return invoke<PackageInspection>("extra_inspect_installed", { pluginId });
 }
 
-export async function installExtraPackage(
-  packageBase64: string,
+async function runInstallCommand(
+  command: string,
+  args: Record<string, unknown>,
   approval?: InjectApprovalPayload,
 ): Promise<InstalledExtra> {
-  if (!isTauri()) throw new Error("Extra 插件仅可在 Tauri 应用中安装。");
-  const installed = await invoke<InstalledExtra>("extra_install_package", {
-    packageBase64,
+  if (!isTauri()) throw new Error("扩展仅可在 Tauri 应用中安装。");
+  const installed = await invoke<InstalledExtra>(command, {
+    ...args,
     approvedInjectPermissions: approval?.approvedInjectPermissions,
     approvedInjectHashes: approval?.approvedInjectHashes,
   });
@@ -139,31 +135,16 @@ export async function installExtraPackage(
   return installed;
 }
 
-export async function installExtraPackagePath(path: string, approval?: InjectApprovalPayload): Promise<InstalledExtra> {
-  if (!isTauri()) throw new Error("Extra 插件仅可在 Tauri 应用中安装。");
-  const installed = await invoke<InstalledExtra>("extra_install_package_path", {
-    path,
-    approvedInjectPermissions: approval?.approvedInjectPermissions,
-    approvedInjectHashes: approval?.approvedInjectHashes,
-  });
-  await refreshExtraStatus();
-  await syncExtraCssInjections();
-  return installed;
+export function installExtraPackage(packageBase64: string, approval?: InjectApprovalPayload): Promise<InstalledExtra> {
+  return runInstallCommand("extra_install_package", { packageBase64 }, approval);
 }
 
-export async function installExtraDirectory(
-  dirPath: string,
-  approval?: InjectApprovalPayload,
-): Promise<InstalledExtra> {
-  if (!isTauri()) throw new Error("Extra 插件仅可在 Tauri 应用中安装。");
-  const installed = await invoke<InstalledExtra>("extra_install_directory", {
-    dirPath,
-    approvedInjectPermissions: approval?.approvedInjectPermissions,
-    approvedInjectHashes: approval?.approvedInjectHashes,
-  });
-  await refreshExtraStatus();
-  await syncExtraCssInjections();
-  return installed;
+export function installExtraPackagePath(path: string, approval?: InjectApprovalPayload): Promise<InstalledExtra> {
+  return runInstallCommand("extra_install_package_path", { path }, approval);
+}
+
+export function installExtraDirectory(dirPath: string, approval?: InjectApprovalPayload): Promise<InstalledExtra> {
+  return runInstallCommand("extra_install_directory", { dirPath }, approval);
 }
 
 export async function setExtraEnabled(
@@ -171,7 +152,7 @@ export async function setExtraEnabled(
   enabled: boolean,
   approval?: InjectApprovalPayload,
 ): Promise<InstalledExtra> {
-  if (!isTauri()) throw new Error("Extra 插件仅可在 Tauri 应用中管理。");
+  if (!isTauri()) throw new Error("扩展仅可在 Tauri 应用中管理。");
   const updated = await invoke<InstalledExtra>("extra_set_enabled", {
     pluginId,
     enabled,
@@ -184,7 +165,7 @@ export async function setExtraEnabled(
 }
 
 export async function uninstallExtraPlugin(pluginId: string): Promise<void> {
-  if (!isTauri()) throw new Error("Extra 插件仅可在 Tauri 应用中管理。");
+  if (!isTauri()) throw new Error("扩展仅可在 Tauri 应用中管理。");
   await invoke("extra_uninstall", { pluginId });
   await refreshExtraStatus();
   await syncExtraCssInjections();

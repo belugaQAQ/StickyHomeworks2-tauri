@@ -1,4 +1,4 @@
-//! Extra 插件包解压、注册表持久化、注入哈希校验与安全模式状态。
+//! 扩展包解压、注册表持久化、注入哈希校验与安全模式状态。
 
 use std::collections::BTreeMap;
 use std::fs;
@@ -98,7 +98,6 @@ pub(crate) struct ActiveCssInjection {
 pub(crate) struct ActiveCssInjectionsResult {
     pub(crate) safe_mode: bool,
     pub(crate) items: Vec<ActiveCssInjection>,
-    pub(crate) disabled_for_hash_mismatch: Vec<String>,
 }
 
 pub(crate) fn extras_root(app_data_dir: &Path) -> PathBuf {
@@ -243,14 +242,14 @@ fn install_parsed(
     let inject_files = compute_inject_files(&manifest, files)?;
     let inject_permissions = manifest.inject_permissions();
 
-    // 已拍板决策 A：不支持降级，含注入权限但未批准/哈希不匹配时拒绝安装。
-    if !inject_permissions.is_empty() {
-        verify_inject_approval(
-            &inject_permissions,
-            &inject_files,
-            approved_inject_permissions,
-            approved_inject_hashes,
-        )?;
+    // 仅 ui:inject-js 强制要求弹窗审批与哈希校验；ui:inject-css 显式声明即可启用（仍受安全模式控制）。
+    if manifest.has_js_inject() {
+        let js_files: Vec<InjectFileInfo> = inject_files
+            .iter()
+            .filter(|info| info.kind == "js")
+            .cloned()
+            .collect();
+        verify_js_inject_approval(&js_files, approved_inject_permissions, approved_inject_hashes)?;
     }
 
     let pkg_dir = plugin_pkg_dir(root, &manifest.id);
@@ -312,7 +311,7 @@ pub(crate) fn inspect_installed_plugin(root: &Path, plugin_id: &str) -> Result<P
     validate_plugin_id(plugin_id)?;
     let registry = read_registry(root);
     let Some(plugin) = registry.plugins.iter().find(|item| item.manifest.id == plugin_id) else {
-        return Err("插件不存在".to_owned());
+        return Err("扩展不存在".to_owned());
     };
     let inject_files = read_disk_inject_files(root, plugin)?;
     let inject_permissions = plugin.manifest.inject_permissions();
@@ -334,16 +333,20 @@ pub(crate) fn set_plugin_enabled(
     validate_plugin_id(plugin_id)?;
     let mut registry = read_registry(root);
     let Some(plugin) = registry.plugins.iter_mut().find(|item| item.manifest.id == plugin_id) else {
-        return Err("插件不存在".to_owned());
+        return Err("扩展不存在".to_owned());
     };
 
-    if enabled && plugin.manifest.has_inject() {
+    if enabled && plugin.manifest.has_js_inject() {
         let disk_files = read_disk_inject_files(root, plugin)?;
-        let required_perms = plugin.manifest.inject_permissions();
+        let js_files: Vec<InjectFileInfo> = disk_files
+            .iter()
+            .filter(|info| info.kind == "js")
+            .cloned()
+            .collect();
         let candidate_perms = approved_inject_permissions.unwrap_or(&plugin.approved_inject_permissions);
         let candidate_hashes = approved_inject_hashes.unwrap_or(&plugin.approved_inject_hashes);
-        verify_inject_approval(&required_perms, &disk_files, candidate_perms, candidate_hashes)?;
-        plugin.approved_inject_permissions = required_perms;
+        verify_js_inject_approval(&js_files, candidate_perms, candidate_hashes)?;
+        plugin.approved_inject_permissions = plugin.manifest.inject_permissions();
         plugin.approved_inject_hashes = disk_files
             .iter()
             .map(|info| (info.path.clone(), info.sha256.clone()))
@@ -363,7 +366,7 @@ pub(crate) fn uninstall_plugin(root: &Path, plugin_id: &str) -> Result<(), Strin
     let before = registry.plugins.len();
     registry.plugins.retain(|item| item.manifest.id != plugin_id);
     if registry.plugins.len() == before {
-        return Err("插件不存在".to_owned());
+        return Err("扩展不存在".to_owned());
     }
     write_registry(root, &registry)?;
     let plugin_dir = root.join(plugin_id);
@@ -378,75 +381,37 @@ pub(crate) fn collect_active_css_injections(root: &Path, safe_mode: bool) -> Act
         return ActiveCssInjectionsResult {
             safe_mode: true,
             items: Vec::new(),
-            disabled_for_hash_mismatch: Vec::new(),
         };
     }
 
-    let mut registry = read_registry(root);
+    let registry = read_registry(root);
     let mut items = Vec::new();
-    let mut disabled = Vec::new();
-    let mut dirty = false;
 
-    for plugin in &mut registry.plugins {
-        if !plugin.enabled {
+    for plugin in &registry.plugins {
+        if !plugin.enabled || !plugin.manifest.has_permission(super::manifest::PERMISSION_INJECT_CSS) {
             continue;
         }
         let Some(inject) = &plugin.manifest.inject else {
             continue;
         };
-        if inject.css.is_empty() {
-            continue;
-        }
-        let required_perms = plugin.manifest.inject_permissions();
-        if !same_permission_set(&required_perms, &plugin.approved_inject_permissions) {
-            plugin.enabled = false;
-            disabled.push(plugin.manifest.id.clone());
-            dirty = true;
-            continue;
-        }
         let pkg_dir = plugin_pkg_dir(root, &plugin.manifest.id);
-        let mut plugin_items = Vec::new();
-        let mut valid = true;
         for css_path in &inject.css {
             let full_path = pkg_dir.join(css_path);
             let Ok(content_bytes) = fs::read(&full_path) else {
-                valid = false;
-                break;
+                continue;
             };
-            let actual_hash = sha256_hex(&content_bytes);
-            if plugin.approved_inject_hashes.get(css_path) != Some(&actual_hash) {
-                valid = false;
-                break;
-            }
             let Ok(content) = String::from_utf8(content_bytes) else {
-                valid = false;
-                break;
+                continue;
             };
-            plugin_items.push(ActiveCssInjection {
+            items.push(ActiveCssInjection {
                 plugin_id: plugin.manifest.id.clone(),
                 file_path: css_path.clone(),
                 content,
             });
         }
-
-        if valid {
-            items.extend(plugin_items);
-        } else {
-            plugin.enabled = false;
-            disabled.push(plugin.manifest.id.clone());
-            dirty = true;
-        }
     }
 
-    if dirty {
-        let _ = write_registry(root, &registry);
-    }
-
-    ActiveCssInjectionsResult {
-        safe_mode: false,
-        items,
-        disabled_for_hash_mismatch: disabled,
-    }
+    ActiveCssInjectionsResult { safe_mode: false, items }
 }
 
 pub(crate) fn read_plugin_kv(root: &Path, plugin_id: &str, key: &str) -> Result<Option<serde_json::Value>, String> {
@@ -503,31 +468,20 @@ fn read_disk_inject_files(root: &Path, plugin: &InstalledExtra) -> Result<Vec<In
     Ok(result)
 }
 
-fn verify_inject_approval(
-    required_perms: &[String],
-    inject_files: &[InjectFileInfo],
+fn verify_js_inject_approval(
+    js_files: &[InjectFileInfo],
     approved_perms: &[String],
     approved_hashes: &BTreeMap<String, String>,
 ) -> Result<(), String> {
-    if !same_permission_set(required_perms, approved_perms) {
+    if !approved_perms.iter().any(|p| p == super::manifest::PERMISSION_INJECT_JS) {
         return Err("INJECT_APPROVAL_REQUIRED".to_owned());
     }
-    for info in inject_files {
+    for info in js_files {
         if approved_hashes.get(&info.path) != Some(&info.sha256) {
             return Err("INJECT_APPROVAL_REQUIRED".to_owned());
         }
     }
     Ok(())
-}
-
-fn same_permission_set(left: &[String], right: &[String]) -> bool {
-    let mut a = left.to_vec();
-    let mut b = right.to_vec();
-    a.sort();
-    a.dedup();
-    b.sort();
-    b.dedup();
-    a == b
 }
 
 fn compute_inject_files(manifest: &ExtraManifest, files: &BTreeMap<String, Vec<u8>>) -> Result<Vec<InjectFileInfo>, String> {
@@ -539,7 +493,7 @@ fn compute_inject_files(manifest: &ExtraManifest, files: &BTreeMap<String, Vec<u
         for path in paths {
             let content = files
                 .get(path)
-                .ok_or_else(|| format!("插件包缺少声明的注入文件：{path}"))?;
+                .ok_or_else(|| format!("扩展包缺少声明的注入文件：{path}"))?;
             result.push(InjectFileInfo {
                 path: path.clone(),
                 kind: kind.to_owned(),
@@ -556,15 +510,15 @@ fn parse_and_validate_archive(
     host_version: &str,
 ) -> Result<(ExtraManifest, BTreeMap<String, Vec<u8>>), String> {
     if bytes.is_empty() {
-        return Err("插件包为空".to_owned());
+        return Err("扩展包为空".to_owned());
     }
     if bytes.len() > MAX_PACKAGE_BYTES {
-        return Err("插件包超过大小上限（32 MB）".to_owned());
+        return Err("扩展包超过大小上限（32 MB）".to_owned());
     }
 
-    let mut archive = ZipArchive::new(Cursor::new(bytes)).map_err(|error| format!("无效的插件包：{error}"))?;
+    let mut archive = ZipArchive::new(Cursor::new(bytes)).map_err(|error| format!("无效的扩展包：{error}"))?;
     if archive.len() > MAX_ARCHIVE_FILES {
-        return Err("插件包文件数量过多".to_owned());
+        return Err("扩展包文件数量过多".to_owned());
     }
 
     let mut files = BTreeMap::new();
@@ -575,9 +529,9 @@ fn parse_and_validate_archive(
         if entry.is_dir() {
             continue;
         }
-        // 拒绝符号链接，防止解压到插件目录外部。
+        // 拒绝符号链接，防止解压到扩展目录外部。
         if entry.unix_mode().is_some_and(|mode| (mode & 0o170000) == 0o120000) {
-            return Err("插件包不允许包含符号链接".to_owned());
+            return Err("扩展包不允许包含符号链接".to_owned());
         }
         let rel_path = validate_relative_path(entry.name(), None)?;
         if entry.size() > MAX_SINGLE_FILE_BYTES {
@@ -594,7 +548,7 @@ fn parse_and_validate_archive(
         }
         total_size = total_size.saturating_add(buffer.len() as u64);
         if total_size > MAX_TOTAL_UNPACKED_BYTES {
-            return Err("插件包解压总大小超过上限（64 MB）".to_owned());
+            return Err("扩展包解压总大小超过上限（64 MB）".to_owned());
         }
         files.insert(rel_path, buffer);
     }
@@ -607,7 +561,7 @@ fn parse_and_validate_directory(
     host_version: &str,
 ) -> Result<(ExtraManifest, BTreeMap<String, Vec<u8>>), String> {
     if !dir_path.is_dir() {
-        return Err("所选路径不是有效的插件目录".to_owned());
+        return Err("所选路径不是有效的扩展目录".to_owned());
     }
     let mut files = BTreeMap::new();
     let mut total_size: u64 = 0;
@@ -625,7 +579,7 @@ fn collect_directory_files(
     files: &mut BTreeMap<String, Vec<u8>>,
     total_size: &mut u64,
 ) -> Result<(), String> {
-    let entries = fs::read_dir(current_dir).map_err(|error| format!("读取插件目录失败：{error}"))?;
+    let entries = fs::read_dir(current_dir).map_err(|error| format!("读取扩展目录失败：{error}"))?;
     for entry in entries {
         let entry = entry.map_err(|error| error.to_string())?;
         let name = entry.file_name().to_string_lossy().into_owned();
@@ -635,7 +589,7 @@ fn collect_directory_files(
         let path = entry.path();
         let file_type = entry.file_type().map_err(|error| error.to_string())?;
         if file_type.is_symlink() {
-            return Err(format!("插件目录不允许包含符号链接：{name}"));
+            return Err(format!("扩展目录不允许包含符号链接：{name}"));
         }
         if file_type.is_dir() {
             collect_directory_files(root_dir, &path, files, total_size)?;
@@ -645,7 +599,7 @@ fn collect_directory_files(
             continue;
         }
         if files.len() >= MAX_ARCHIVE_FILES {
-            return Err("插件目录文件数量过多".to_owned());
+            return Err("扩展目录文件数量过多".to_owned());
         }
         let rel = path
             .strip_prefix(root_dir)
@@ -665,7 +619,7 @@ fn collect_directory_files(
         }
         *total_size = total_size.saturating_add(content.len() as u64);
         if *total_size > MAX_TOTAL_UNPACKED_BYTES {
-            return Err("插件目录总大小超过上限（64 MB）".to_owned());
+            return Err("扩展目录总大小超过上限（64 MB）".to_owned());
         }
         files.insert(safe_rel, content);
     }
@@ -678,7 +632,7 @@ fn validate_parsed_manifest(
 ) -> Result<(ExtraManifest, BTreeMap<String, Vec<u8>>), String> {
     let manifest_bytes = files
         .get(MANIFEST_FILE)
-        .ok_or_else(|| "插件包根目录缺少 manifest.json".to_owned())?;
+        .ok_or_else(|| "扩展包根目录缺少 manifest.json".to_owned())?;
     let mut manifest: ExtraManifest =
         serde_json::from_slice(manifest_bytes).map_err(|error| format!("manifest.json 解析失败：{error}"))?;
     manifest.validate(host_version)?;
@@ -756,7 +710,7 @@ mod tests {
     }
 
     #[test]
-    fn requires_inject_approval_and_detects_hash_tampering() {
+    fn css_inject_installs_without_approval_while_safe_mode_still_skips() {
         let temp = TempDir::new();
         let css = b".homework-card { border-radius: 20px; }";
         let manifest = br#"{
@@ -768,16 +722,37 @@ mod tests {
         }"#;
         let archive = build_zip(&[("manifest.json", manifest), ("inject/style.css", css)]);
 
+        install_archive(&temp.0, &archive, "0.2.0", &[], &BTreeMap::new(), 1_000)
+            .expect("css-only inject should install without approval");
+
+        let active = collect_active_css_injections(&temp.0, false);
+        assert_eq!(active.items.len(), 1);
+
+        let safe = collect_active_css_injections(&temp.0, true);
+        assert!(safe.items.is_empty());
+    }
+
+    #[test]
+    fn js_inject_requires_approval_and_detects_hash_tampering() {
+        let temp = TempDir::new();
+        let script = b"console.log('hi');";
+        let manifest = br#"{
+            "id": "com.example.script",
+            "name": "Script",
+            "version": "0.1.0",
+            "permissions": ["ui:inject-js"],
+            "inject": { "js": ["inject/script.js"], "reason": "hook" }
+        }"#;
+        let archive = build_zip(&[("manifest.json", manifest), ("inject/script.js", script)]);
+
         let inspection = inspect_archive(&temp.0, &archive, "0.2.0").expect("inspection should succeed");
-        assert_eq!(inspection.inject_permissions, vec!["ui:inject-css"]);
+        assert_eq!(inspection.inject_permissions, vec!["ui:inject-js"]);
         assert_eq!(inspection.inject_files.len(), 1);
 
-        // 未批准直接安装应被拒绝
         let err = install_archive(&temp.0, &archive, "0.2.0", &[], &BTreeMap::new(), 1_000)
-            .expect_err("unapproved inject should be rejected");
+            .expect_err("unapproved js inject should be rejected");
         assert_eq!(err, "INJECT_APPROVAL_REQUIRED");
 
-        // 传入匹配权限与哈希后安装成功
         let mut hashes = BTreeMap::new();
         hashes.insert(
             inspection.inject_files[0].path.clone(),
@@ -791,26 +766,18 @@ mod tests {
             &hashes,
             1_000,
         )
-        .expect("approved install should succeed");
+        .expect("approved js inject install should succeed");
 
-        let active = collect_active_css_injections(&temp.0, false);
-        assert_eq!(active.items.len(), 1);
-        assert!(active.disabled_for_hash_mismatch.is_empty());
-
-        // 安全模式跳过全部注入
-        let safe = collect_active_css_injections(&temp.0, true);
-        assert!(safe.items.is_empty());
-
-        // 篡改注入文件后自动停用
+        // 篡改脚本后停用再启用必须重新触发审批。
+        set_plugin_enabled(&temp.0, "com.example.script", false, None, None).unwrap();
         fs::write(
-            plugin_pkg_dir(&temp.0, "com.example.glass").join("inject/style.css"),
-            b".homework-card { display: none; }",
+            plugin_pkg_dir(&temp.0, "com.example.script").join("inject/script.js"),
+            b"console.log('tampered');",
         )
         .unwrap();
-        let after_tamper = collect_active_css_injections(&temp.0, false);
-        assert!(after_tamper.items.is_empty());
-        assert_eq!(after_tamper.disabled_for_hash_mismatch, vec!["com.example.glass"]);
-        assert!(!read_registry(&temp.0).plugins[0].enabled);
+        let reenable_err = set_plugin_enabled(&temp.0, "com.example.script", true, None, None)
+            .expect_err("tampered js inject should require re-approval");
+        assert_eq!(reenable_err, "INJECT_APPROVAL_REQUIRED");
     }
 
     #[test]

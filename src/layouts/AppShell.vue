@@ -216,7 +216,7 @@ function selectNavigation(id: NavigationItem) {
 function selectExtraPlugin(pluginId: string) {
   void router.push(`/extra/${encodeURIComponent(pluginId)}`);
   isDrawerOpen.value = false;
-  logInfo("navigation.extra.select", `已进入 Extra 插件：${pluginId}`);
+  logInfo("navigation.extra.select", `已进入 扩展：${pluginId}`);
 }
 
 function openCreateHomework() {

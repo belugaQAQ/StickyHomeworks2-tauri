@@ -2,7 +2,6 @@
 import { computed, onBeforeUnmount, ref } from "vue";
 import { hideWebKitGtkDialog, useWebKitGtkDialogExit } from "../composables/useWebKitGtkDialogExit";
 import {
-  EXTRA_PERMISSION_INJECT_JS,
   isInjectPermission,
   type ExtraManifest,
   type InjectApprovalPayload,
@@ -19,6 +18,7 @@ type DialogRequest = {
   manifest: ExtraManifest;
   injectPermissions: string[];
   injectFiles: InjectFileInfo[];
+  alreadyInstalledVersion?: string | null;
 };
 
 const dialogRef = ref<DialogElement | null>(null);
@@ -30,26 +30,17 @@ const countdownSeconds = ref(0);
 let countdownTimer: number | undefined;
 let resolvePending: ((approval: InjectApprovalPayload | null) => void) | undefined;
 
-const includesJsInject = computed(() =>
-  Boolean(currentRequest.value?.injectPermissions.includes(EXTRA_PERMISSION_INJECT_JS)),
-);
-
 const regularPermissions = computed(
   () => currentRequest.value?.manifest.permissions.filter((perm) => !isInjectPermission(perm)) ?? [],
 );
 
-const canConfirm = computed(() => {
-  if (!currentRequest.value) return false;
-  if (!includesJsInject.value) return true;
-  return riskAcknowledged.value && countdownSeconds.value <= 0;
-});
+const canConfirm = computed(
+  () => Boolean(currentRequest.value) && riskAcknowledged.value && countdownSeconds.value <= 0,
+);
 
-const confirmButtonLabel = computed(() => {
-  if (includesJsInject.value && countdownSeconds.value > 0) {
-    return `仍要启用注入 (${countdownSeconds.value}s)`;
-  }
-  return "仍要启用注入";
-});
+const confirmButtonLabel = computed(() =>
+  countdownSeconds.value > 0 ? `仍要启用注入 (${countdownSeconds.value}s)` : "仍要启用注入",
+);
 
 function clearCountdown() {
   if (countdownTimer !== undefined) {
@@ -60,10 +51,6 @@ function clearCountdown() {
 
 function startCountdown() {
   clearCountdown();
-  if (!includesJsInject.value) {
-    countdownSeconds.value = 0;
-    return;
-  }
   countdownSeconds.value = 3;
   countdownTimer = window.setInterval(() => {
     if (countdownSeconds.value <= 1) {
@@ -132,33 +119,27 @@ defineExpose({ open });
 <template>
   <m3e-dialog ref="dialogRef" alert disable-close class="extra-inject-dialog">
     <m3e-heading slot="header" variant="headline" size="small" level="2">
-      {{ includesJsInject ? "高风险：确认启用主窗口脚本注入？" : "确认启用界面样式注入？" }}
+      高风险：确认启用主窗口脚本注入？
     </m3e-heading>
 
     <div v-if="currentRequest" class="extra-inject-dialog__body">
       <p class="extra-inject-dialog__meta">
         <strong>{{ currentRequest.manifest.name }}</strong>
         <code>{{ currentRequest.manifest.id }}</code>
-        <span>v{{ currentRequest.manifest.version }}</span>
+        <span v-if="currentRequest.mode === 'install' && currentRequest.alreadyInstalledVersion">
+          v{{ currentRequest.alreadyInstalledVersion }} → v{{ currentRequest.manifest.version }}
+        </span>
+        <span v-else>v{{ currentRequest.manifest.version }}</span>
       </p>
 
-      <div
-        class="extra-inject-dialog__warning"
-        :class="{ 'extra-inject-dialog__warning--critical': includesJsInject }"
-        role="alert"
-      >
-        <p v-if="includesJsInject">
-          <strong>极高风险（非沙箱）：</strong>
-          该脚本将绕过插件沙箱，直接运行在主窗口上下文中，可读写你的全部作业数据，并调用应用拥有的文件写入、弹窗、开机自启、剪贴板等系统权限。
-        </p>
-        <p v-else>
-          <strong>高风险：</strong>
-          该样式表将直接注入主窗口，可能遮挡操作按钮、破坏布局或伪造界面提示。
-        </p>
+      <m3e-callout variant="error" shape="rounded" role="alert">
+        <m3e-icon slot="icon" name="gpp_maybe"></m3e-icon>
+        <span slot="label">极高风险（非沙箱）</span>
+        该脚本将绕过扩展沙箱，直接运行在主窗口上下文中，可读写所有数据，并调用系统权限。
         <p class="extra-inject-dialog__note">
-          当前策略不支持降级仅启用普通功能；取消将不会{{ currentRequest.mode === "install" ? "安装" : "启用" }}该插件。
+          当前策略不支持降级仅启用普通功能；取消将不会{{ currentRequest.mode === "install" ? "安装" : "启用" }}该扩展。
         </p>
-      </div>
+      </m3e-callout>
 
       <div v-if="currentRequest.manifest.inject?.reason" class="extra-inject-dialog__section">
         <span class="extra-inject-dialog__label">开发者说明</span>
@@ -189,9 +170,9 @@ defineExpose({ open });
         </div>
       </div>
 
-      <label v-if="includesJsInject" class="extra-inject-dialog__ack">
+      <label class="extra-inject-dialog__ack">
         <input v-model="riskAcknowledged" type="checkbox" />
-        <span>我了解风险并信任此插件来源</span>
+        <span>我了解风险并信任此扩展来源</span>
       </label>
     </div>
 

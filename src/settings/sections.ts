@@ -57,7 +57,7 @@ export const settingsSections: readonly SettingsSection[] = [
   {
     id: "extras",
     path: "/settings/extras",
-    title: "Extra 插件",
+    title: "扩展",
     detail: "管理全平台扩展与注入权限",
     icon: "extension",
     experimental: true,

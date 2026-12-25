@@ -22,25 +22,25 @@ onMounted(() => {
   <section class="extra-page">
     <m3e-card v-if="extraStatus.safeMode" variant="outlined" class="extra-page__notice">
       <m3e-heading slot="header" variant="title" size="medium" level="2">安全模式已开启</m3e-heading>
-      <p slot="content">当前处于安全模式，已暂停加载所有 Extra 插件。</p>
+      <p slot="content">当前处于安全模式，已暂停加载所有 扩展。</p>
     </m3e-card>
 
     <m3e-card v-else-if="!plugin" variant="outlined" class="extra-page__notice">
-      <m3e-heading slot="header" variant="title" size="medium" level="2">插件不存在</m3e-heading>
+      <m3e-heading slot="header" variant="title" size="medium" level="2">扩展不存在</m3e-heading>
       <div slot="content" class="extra-page__notice-body">
         <p>
-          未找到插件 <code>{{ pluginId }}</code
+          未找到扩展 <code>{{ pluginId }}</code
           >。
         </p>
-        <m3e-button variant="outlined" @click="router.push('/settings/extras')">前往插件管理</m3e-button>
+        <m3e-button variant="outlined" @click="router.push('/settings/extras')">前往扩展管理</m3e-button>
       </div>
     </m3e-card>
 
     <m3e-card v-else-if="!plugin.enabled || !entryPath" variant="outlined" class="extra-page__notice">
-      <m3e-heading slot="header" variant="title" size="medium" level="2">插件未启用</m3e-heading>
+      <m3e-heading slot="header" variant="title" size="medium" level="2">扩展未启用</m3e-heading>
       <div slot="content" class="extra-page__notice-body">
         <p>{{ plugin.manifest.name }} 当前处于停用状态或未提供前端页面。</p>
-        <m3e-button variant="outlined" @click="router.push('/settings/extras')">前往插件管理</m3e-button>
+        <m3e-button variant="outlined" @click="router.push('/settings/extras')">前往扩展管理</m3e-button>
       </div>
     </m3e-card>
 

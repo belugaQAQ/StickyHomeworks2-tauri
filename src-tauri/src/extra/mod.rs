@@ -1,4 +1,4 @@
-//! Extra 插件系统：P0 QuickJS 运行时验证 + P1 包管理、注入确认/哈希校验与 `extra://` 协议。
+//! 扩展系统：P0 QuickJS 运行时验证 + P1 包管理、注入确认/哈希校验与 `extra://` 协议。
 
 pub(crate) mod manifest;
 pub(crate) mod protocol;
@@ -6,13 +6,11 @@ pub(crate) mod registry;
 mod sha256;
 
 use std::collections::BTreeMap;
-use std::path::PathBuf;
+use std::path::{Path, PathBuf};
 use std::sync::Mutex;
-use std::time::{Duration, Instant};
 
 use base64::engine::general_purpose::STANDARD;
 use base64::Engine as _;
-use rquickjs::{Context, Error, Function, Runtime};
 use serde::Serialize;
 use tauri::{AppHandle, Manager, State};
 
@@ -25,11 +23,6 @@ use self::registry::{
     read_safe_mode, set_plugin_enabled, uninstall_plugin, write_plugin_kv, write_safe_mode,
     ActiveCssInjectionsResult, InstalledExtra, PackageInspection,
 };
-
-#[allow(dead_code)]
-pub(crate) const DEFAULT_MEMORY_LIMIT_BYTES: usize = 8 * 1024 * 1024;
-#[allow(dead_code)]
-pub(crate) const DEFAULT_EXECUTION_TIMEOUT: Duration = Duration::from_millis(200);
 
 pub(crate) struct ExtraManager {
     operation: Mutex<()>,
@@ -66,7 +59,7 @@ impl ExtraManager {
                     LogEvent {
                         level: "warn".to_owned(),
                         operation: "extra.safe-mode".to_owned(),
-                        message: "Extra 插件安全模式已开启，已跳过插件与主窗口注入".to_owned(),
+                        message: "扩展安全模式已开启，已跳过扩展与主窗口注入".to_owned(),
                         request_id: None,
                         details: None,
                     },
@@ -96,7 +89,7 @@ fn resolve_extras_root(app: &AppHandle) -> Result<PathBuf, String> {
 fn decode_package_bytes(package_base64: &str) -> Result<Vec<u8>, String> {
     STANDARD
         .decode(package_base64.trim())
-        .map_err(|error| format!("插件包解码失败：{error}"))
+        .map_err(|error| format!("扩展包解码失败：{error}"))
 }
 
 fn host_version(app: &AppHandle) -> String {
@@ -120,19 +113,35 @@ fn log_extra(app: &AppHandle, level: &str, operation: &str, message: &str) {
     );
 }
 
-#[tauri::command]
-pub(crate) fn extra_status(app: AppHandle, manager: State<'_, ExtraManager>) -> Result<ExtraStatus, String> {
-    let _guard = manager.operation.lock().map_err(|error| error.to_string())?;
-    let root = resolve_extras_root(&app)?;
-    let safe_state = read_safe_mode(&root);
-    let registry = read_registry(&root);
-    Ok(ExtraStatus {
+fn build_extra_status(root: &Path, manager: &ExtraManager) -> ExtraStatus {
+    let safe_state = read_safe_mode(root);
+    let registry = read_registry(root);
+    ExtraStatus {
         safe_mode: manager.safe_mode_cli || safe_state.enabled,
         safe_mode_cli: manager.safe_mode_cli,
         safe_mode_persisted: safe_state.enabled,
         consecutive_crashes: safe_state.consecutive_crashes,
         plugins: registry.plugins,
-    })
+    }
+}
+
+fn log_installed(app: &AppHandle, installed: &InstalledExtra, operation_suffix: &str, source_label: &str) {
+    log_extra(
+        app,
+        "info",
+        &format!("extra.{}.{operation_suffix}", installed.manifest.id),
+        &format!(
+            "已{source_label} {} v{}",
+            installed.manifest.name, installed.manifest.version
+        ),
+    );
+}
+
+#[tauri::command]
+pub(crate) fn extra_status(app: AppHandle, manager: State<'_, ExtraManager>) -> Result<ExtraStatus, String> {
+    let _guard = manager.operation.lock().map_err(|error| error.to_string())?;
+    let root = resolve_extras_root(&app)?;
+    Ok(build_extra_status(&root, &manager))
 }
 
 #[tauri::command]
@@ -154,19 +163,12 @@ pub(crate) fn extra_set_safe_mode(
         "info",
         "extra.safe-mode.set",
         if enabled {
-            "已开启 Extra 插件安全模式"
+            "已开启扩展安全模式"
         } else {
-            "已关闭 Extra 插件安全模式"
+            "已关闭扩展安全模式"
         },
     );
-    let registry = read_registry(&root);
-    Ok(ExtraStatus {
-        safe_mode: manager.safe_mode_cli || safe_state.enabled,
-        safe_mode_cli: manager.safe_mode_cli,
-        safe_mode_persisted: safe_state.enabled,
-        consecutive_crashes: safe_state.consecutive_crashes,
-        plugins: registry.plugins,
-    })
+    Ok(build_extra_status(&root, &manager))
 }
 
 #[tauri::command]
@@ -208,7 +210,7 @@ pub(crate) fn extra_inspect_package_path(
 ) -> Result<PackageInspection, String> {
     let _guard = manager.operation.lock().map_err(|error| error.to_string())?;
     let root = resolve_extras_root(&app)?;
-    let bytes = std::fs::read(&path).map_err(|error| format!("读取 .nex 插件包失败：{error}"))?;
+    let bytes = std::fs::read(&path).map_err(|error| format!("读取 .nex 扩展包失败：{error}"))?;
     inspect_archive(&root, &bytes, &host_version(&app))
 }
 
@@ -222,16 +224,16 @@ pub(crate) fn extra_install_package_path(
 ) -> Result<InstalledExtra, String> {
     let _guard = manager.operation.lock().map_err(|error| error.to_string())?;
     let root = resolve_extras_root(&app)?;
-    let bytes = std::fs::read(&path).map_err(|error| format!("读取 .nex 插件包失败：{error}"))?;
-    let perms = approved_inject_permissions.unwrap_or_default();
-    let hashes = approved_inject_hashes.unwrap_or_default();
-    let installed = install_archive(&root, &bytes, &host_version(&app), &perms, &hashes, now_millis())?;
-    log_extra(
-        &app,
-        "info",
-        &format!("extra.{}.install", installed.manifest.id),
-        &format!("已安装 .nex 插件 {} v{}", installed.manifest.name, installed.manifest.version),
-    );
+    let bytes = std::fs::read(&path).map_err(|error| format!("读取 .nex 扩展包失败：{error}"))?;
+    let installed = install_archive(
+        &root,
+        &bytes,
+        &host_version(&app),
+        &approved_inject_permissions.unwrap_or_default(),
+        &approved_inject_hashes.unwrap_or_default(),
+        now_millis(),
+    )?;
+    log_installed(&app, &installed, "install", "安装 .nex 扩展");
     Ok(installed)
 }
 
@@ -243,7 +245,7 @@ pub(crate) fn extra_inspect_directory(
 ) -> Result<PackageInspection, String> {
     let _guard = manager.operation.lock().map_err(|error| error.to_string())?;
     let root = resolve_extras_root(&app)?;
-    inspect_directory(&root, std::path::Path::new(&dir_path), &host_version(&app))
+    inspect_directory(&root, Path::new(&dir_path), &host_version(&app))
 }
 
 #[tauri::command]
@@ -256,25 +258,15 @@ pub(crate) fn extra_install_directory(
 ) -> Result<InstalledExtra, String> {
     let _guard = manager.operation.lock().map_err(|error| error.to_string())?;
     let root = resolve_extras_root(&app)?;
-    let perms = approved_inject_permissions.unwrap_or_default();
-    let hashes = approved_inject_hashes.unwrap_or_default();
     let installed = install_directory(
         &root,
-        std::path::Path::new(&dir_path),
+        Path::new(&dir_path),
         &host_version(&app),
-        &perms,
-        &hashes,
+        &approved_inject_permissions.unwrap_or_default(),
+        &approved_inject_hashes.unwrap_or_default(),
         now_millis(),
     )?;
-    log_extra(
-        &app,
-        "info",
-        &format!("extra.{}.install-dir", installed.manifest.id),
-        &format!(
-            "已从松散目录安装插件 {} v{}",
-            installed.manifest.name, installed.manifest.version
-        ),
-    );
+    log_installed(&app, &installed, "install-dir", "从松散目录安装扩展");
     Ok(installed)
 }
 
@@ -289,15 +281,15 @@ pub(crate) fn extra_install_package(
     let _guard = manager.operation.lock().map_err(|error| error.to_string())?;
     let root = resolve_extras_root(&app)?;
     let bytes = decode_package_bytes(&package_base64)?;
-    let perms = approved_inject_permissions.unwrap_or_default();
-    let hashes = approved_inject_hashes.unwrap_or_default();
-    let installed = install_archive(&root, &bytes, &host_version(&app), &perms, &hashes, now_millis())?;
-    log_extra(
-        &app,
-        "info",
-        &format!("extra.{}.install", installed.manifest.id),
-        &format!("已安装插件 {} v{}", installed.manifest.name, installed.manifest.version),
-    );
+    let installed = install_archive(
+        &root,
+        &bytes,
+        &host_version(&app),
+        &approved_inject_permissions.unwrap_or_default(),
+        &approved_inject_hashes.unwrap_or_default(),
+        now_millis(),
+    )?;
+    log_installed(&app, &installed, "install", "安装扩展");
     Ok(installed)
 }
 
@@ -323,7 +315,7 @@ pub(crate) fn extra_set_enabled(
         &app,
         "info",
         &format!("extra.{plugin_id}.toggle"),
-        if enabled { "插件已启用" } else { "插件已停用" },
+        if enabled { "扩展已启用" } else { "扩展已停用" },
     );
     Ok(updated)
 }
@@ -337,7 +329,7 @@ pub(crate) fn extra_uninstall(
     let _guard = manager.operation.lock().map_err(|error| error.to_string())?;
     let root = resolve_extras_root(&app)?;
     uninstall_plugin(&root, &plugin_id)?;
-    log_extra(&app, "info", &format!("extra.{plugin_id}.uninstall"), "插件已卸载");
+    log_extra(&app, "info", &format!("extra.{plugin_id}.uninstall"), "扩展已卸载");
     Ok(())
 }
 
@@ -348,16 +340,10 @@ pub(crate) fn extra_active_css_injections(
 ) -> Result<ActiveCssInjectionsResult, String> {
     let _guard = manager.operation.lock().map_err(|error| error.to_string())?;
     let root = resolve_extras_root(&app)?;
-    let result = collect_active_css_injections(&root, manager.safe_mode_cli || read_safe_mode(&root).enabled);
-    for plugin_id in &result.disabled_for_hash_mismatch {
-        log_extra(
-            &app,
-            "warn",
-            &format!("extra.{plugin_id}.inject-hash-mismatch"),
-            "注入文件哈希校验失败或权限不匹配，已自动停用该插件",
-        );
-    }
-    Ok(result)
+    Ok(collect_active_css_injections(
+        &root,
+        manager.safe_mode_cli || read_safe_mode(&root).enabled,
+    ))
 }
 
 #[tauri::command]
@@ -399,9 +385,9 @@ pub(crate) fn extra_log_event(
     let root = resolve_extras_root(&app)?;
     let registry = read_registry(&root);
     if !registry.plugins.iter().any(|item| item.manifest.id == plugin_id) {
-        return Err("插件不存在".to_owned());
+        return Err("扩展不存在".to_owned());
     }
-    // 插件日志只写本地，不上报宿主 Sentry。
+    // 扩展日志只写本地，不上报宿主 Sentry。
     log_extra(&app, &level, &format!("extra.{plugin_id}.log"), &message);
     Ok(())
 }
@@ -409,51 +395,55 @@ pub(crate) fn extra_log_event(
 fn ensure_plugin_permission(root: &std::path::Path, plugin_id: &str, permission: &str) -> Result<(), String> {
     let registry = read_registry(root);
     let Some(plugin) = registry.plugins.iter().find(|item| item.manifest.id == plugin_id) else {
-        return Err("插件不存在".to_owned());
+        return Err("扩展不存在".to_owned());
     };
     if !plugin.enabled {
-        return Err("插件未启用".to_owned());
+        return Err("扩展未启用".to_owned());
     }
     if !plugin.manifest.has_permission(permission) {
-        return Err(format!("插件未声明权限：{permission}"));
+        return Err(format!("扩展未声明权限：{permission}"));
     }
     Ok(())
 }
 
-/// P0 验证入口：在隔离的 QuickJS 上下文中执行一段 JS 表达式，并附带内存上限、执行超时与受控宿主函数。
-#[allow(dead_code)]
-pub(crate) fn run_smoke_script(source: &str, memory_limit: usize, timeout: Duration) -> Result<String, String> {
-    let runtime = Runtime::new().map_err(|error| error.to_string())?;
-    runtime.set_memory_limit(memory_limit);
-
-    let deadline = Instant::now() + timeout;
-    runtime.set_interrupt_handler(Some(Box::new(move || Instant::now() >= deadline)));
-
-    let context = Context::full(&runtime).map_err(|error| error.to_string())?;
-    context.with(|ctx| {
-        let echo = Function::new(ctx.clone(), |input: String| format!("host:{input}"))
-            .map_err(|error| error.to_string())?;
-        ctx.globals()
-            .set("__sh2_echo", echo)
-            .map_err(|error| error.to_string())?;
-
-        match ctx.eval::<String, _>(source) {
-            Ok(value) => Ok(value),
-            Err(Error::Exception) => {
-                let caught = ctx.catch();
-                Err(caught
-                    .as_exception()
-                    .and_then(|exception| exception.message())
-                    .unwrap_or_else(|| format!("{caught:?}")))
-            }
-            Err(error) => Err(error.to_string()),
-        }
-    })
-}
-
 #[cfg(test)]
 mod tests {
-    use super::*;
+    use std::time::{Duration, Instant};
+
+    use rquickjs::{Context, Error, Function, Runtime};
+
+    const DEFAULT_MEMORY_LIMIT_BYTES: usize = 8 * 1024 * 1024;
+    const DEFAULT_EXECUTION_TIMEOUT: Duration = Duration::from_millis(200);
+
+    /// P0 验证入口：在隔离的 QuickJS 上下文中执行一段 JS 表达式，并附带内存上限、执行超时与受控宿主函数。
+    fn run_smoke_script(source: &str, memory_limit: usize, timeout: Duration) -> Result<String, String> {
+        let runtime = Runtime::new().map_err(|error| error.to_string())?;
+        runtime.set_memory_limit(memory_limit);
+
+        let deadline = Instant::now() + timeout;
+        runtime.set_interrupt_handler(Some(Box::new(move || Instant::now() >= deadline)));
+
+        let context = Context::full(&runtime).map_err(|error| error.to_string())?;
+        context.with(|ctx| {
+            let echo = Function::new(ctx.clone(), |input: String| format!("host:{input}"))
+                .map_err(|error| error.to_string())?;
+            ctx.globals()
+                .set("__sh2_echo", echo)
+                .map_err(|error| error.to_string())?;
+
+            match ctx.eval::<String, _>(source) {
+                Ok(value) => Ok(value),
+                Err(Error::Exception) => {
+                    let caught = ctx.catch();
+                    Err(caught
+                        .as_exception()
+                        .and_then(|exception| exception.message())
+                        .unwrap_or_else(|| format!("{caught:?}")))
+                }
+                Err(error) => Err(error.to_string()),
+            }
+        })
+    }
 
     #[test]
     fn evaluates_js_and_calls_controlled_host_function() {

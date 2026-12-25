@@ -73,7 +73,6 @@ export type ActiveCssInjection = {
 export type ActiveCssInjectionsResult = {
   safeMode: boolean;
   items: ActiveCssInjection[];
-  disabledForHashMismatch: string[];
 };
 
 export type InjectApprovalPayload = {
@@ -81,12 +80,18 @@ export type InjectApprovalPayload = {
   approvedInjectHashes: Record<string, string>;
 };
 
+/** 无需权限的基础界面适配上下文。 */
 export type ExtraHostContext = {
+  isMobileLayout: boolean;
+  isDarkTheme: boolean;
+  themeTokens: Record<string, string>;
+};
+
+/** 需要 `settings:read` 权限的宿主展示设置快照。 */
+export type ExtraSettingsSnapshot = ExtraHostContext & {
   title: string;
   backgroundOpacity: number;
   homeworkScale: number;
-  isMobileLayout: boolean;
-  isDarkTheme: boolean;
 };
 
 export const EXTRA_PERMISSION_INJECT_CSS = "ui:inject-css";
@@ -97,10 +102,6 @@ export const EXTRA_PERMISSION_SETTINGS_READ = "settings:read";
 
 export function isInjectPermission(permission: string): boolean {
   return permission === EXTRA_PERMISSION_INJECT_CSS || permission === EXTRA_PERMISSION_INJECT_JS;
-}
-
-export function getInjectPermissions(manifest: ExtraManifest): string[] {
-  return manifest.permissions.filter(isInjectPermission);
 }
 
 export function hasJsInject(manifest: ExtraManifest): boolean {

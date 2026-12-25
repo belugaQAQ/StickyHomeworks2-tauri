@@ -2,6 +2,7 @@ import {
   EXTRA_PERMISSION_SETTINGS_READ,
   EXTRA_PERMISSION_STORAGE_OWN,
   type ExtraHostContext,
+  type ExtraSettingsSnapshot,
   type InstalledExtra,
 } from "../types/extra";
 import { extraLogEvent, extraStorageGet, extraStorageSet, resolveExtraOrigin } from "./extra";
@@ -25,6 +26,7 @@ export type ExtraBridgeOptions = {
   plugin: () => InstalledExtra;
   iframe: () => HTMLIFrameElement | null;
   getContext: () => ExtraHostContext;
+  getSettings: () => ExtraSettingsSnapshot;
 };
 
 function isRpcRequest(data: unknown): data is ExtraRpcRequest {
@@ -35,13 +37,12 @@ function isRpcRequest(data: unknown): data is ExtraRpcRequest {
 
 function isAllowedOrigin(origin: string): boolean {
   if (!origin) return false;
-  const expected = resolveExtraOrigin();
-  return origin === expected || origin.startsWith("extra://") || origin === "http://extra.localhost";
+  return origin === resolveExtraOrigin() || origin === "extra://localhost" || origin === "http://extra.localhost";
 }
 
 export function attachExtraBridge(options: ExtraBridgeOptions): () => void {
   const send = (target: Window, origin: string, payload: ExtraRpcResponse) => {
-    target.postMessage(payload, origin === "null" ? "*" : origin);
+    target.postMessage(payload, origin);
   };
 
   const handler = async (event: MessageEvent) => {
@@ -62,14 +63,14 @@ export function attachExtraBridge(options: ExtraBridgeOptions): () => void {
         }
         case "settings.read": {
           if (!plugin.manifest.permissions.includes(EXTRA_PERMISSION_SETTINGS_READ)) {
-            throw new Error(`插件未声明权限：${EXTRA_PERMISSION_SETTINGS_READ}`);
+            throw new Error(`扩展未声明权限：${EXTRA_PERMISSION_SETTINGS_READ}`);
           }
-          result = options.getContext();
+          result = options.getSettings();
           break;
         }
         case "storage.get": {
           if (!plugin.manifest.permissions.includes(EXTRA_PERMISSION_STORAGE_OWN)) {
-            throw new Error(`插件未声明权限：${EXTRA_PERMISSION_STORAGE_OWN}`);
+            throw new Error(`扩展未声明权限：${EXTRA_PERMISSION_STORAGE_OWN}`);
           }
           const key = typeof params.key === "string" ? params.key : "";
           if (!key) throw new Error("storage.get 缺少 key 参数");
@@ -78,7 +79,7 @@ export function attachExtraBridge(options: ExtraBridgeOptions): () => void {
         }
         case "storage.set": {
           if (!plugin.manifest.permissions.includes(EXTRA_PERMISSION_STORAGE_OWN)) {
-            throw new Error(`插件未声明权限：${EXTRA_PERMISSION_STORAGE_OWN}`);
+            throw new Error(`扩展未声明权限：${EXTRA_PERMISSION_STORAGE_OWN}`);
           }
           const key = typeof params.key === "string" ? params.key : "";
           if (!key) throw new Error("storage.set 缺少 key 参数");
