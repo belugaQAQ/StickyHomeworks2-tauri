@@ -37,6 +37,7 @@ pub(crate) enum SnapshotSource {
     LegacyImport,
     VocabularyUpdate,
     SnapshotRestore,
+    ExtraPlugin,
 }
 
 #[derive(Clone, Debug, Deserialize, PartialEq, Serialize)]

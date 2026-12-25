@@ -23,6 +23,43 @@ pub(crate) struct AppDataCoordinator {
     operation: Mutex<()>,
 }
 
+impl AppDataCoordinator {
+    pub(crate) fn read_app_data_locked(&self, app: &AppHandle) -> Result<AppData, String> {
+        let _guard = self.operation.lock().map_err(|error| error.to_string())?;
+        load_current_app_data(app, None)
+    }
+
+    /// 在同一协调器锁下修改应用数据、归一化、写盘并记录时间机器快照。
+    pub(crate) fn mutate_app_data<R, F>(
+        &self,
+        app: &AppHandle,
+        source: SnapshotSource,
+        request_id: Option<String>,
+        mutate: F,
+    ) -> Result<(R, bool, usize), String>
+    where
+        F: FnOnce(&mut AppData) -> Result<R, String>,
+    {
+        let _guard = self
+            .operation
+            .lock()
+            .map_err(|error| record_error(app, "app-data.lock", error.to_string(), request_id.clone()))?;
+        let previous = load_current_app_data(app, request_id.clone())
+            .map_err(|error| record_error(app, "app-data.load-before-save", error, request_id.clone()))?;
+        let mut next = previous.clone();
+        let output = mutate(&mut next)?;
+        let directory =
+            app_data_directory(app).map_err(|error| record_error(app, "app-data.path", error, request_id.clone()))?;
+        normalize_app_data(&mut next);
+        write_app_data_preserving_profile(&directory, &mut next, &previous.homeworks)
+            .map_err(|error| record_error(app, "app-data.save", error, request_id.clone()))?;
+        let homeworks_changed = previous.homeworks != next.homeworks;
+        record_after_change(app, &directory, &previous, &next, source, request_id.clone());
+        prune_time_machine(app, &snapshot_root(&directory), request_id);
+        Ok((output, homeworks_changed, next.homeworks.len()))
+    }
+}
+
 #[derive(Serialize)]
 #[serde(rename_all = "camelCase")]
 pub(crate) struct LegacyImportResult {
@@ -125,6 +162,7 @@ pub(crate) async fn save_app_data(
     let (data, _) = synchronize_runtime(&app, &coordinator, &glycoprotein, data, request_id.clone()).await?;
     if previous.homeworks != data.homeworks {
         glycoprotein.emit_homework_changed(&app, data.homeworks.len()).await;
+        crate::extra::broadcast_homework_changed(&app, data.homeworks.len(), None);
     }
     record_info(&app, "app-data.save", "应用数据已保存", request_id);
     Ok(data)
@@ -172,6 +210,7 @@ pub(crate) async fn import_legacy_data_contents(
     let (data, _) = synchronize_runtime(&app, &coordinator, &glycoprotein, result.data, request_id.clone()).await?;
     if previous_homeworks != data.homeworks {
         glycoprotein.emit_homework_changed(&app, data.homeworks.len()).await;
+        crate::extra::broadcast_homework_changed(&app, data.homeworks.len(), None);
     }
 
     record_info(&app, "legacy-import.complete", "旧版数据导入完成", request_id);
@@ -529,6 +568,7 @@ pub(crate) async fn restore_time_machine_snapshot(
 
     if homeworks_changed {
         glycoprotein.emit_homework_changed(&app, data.homeworks.len()).await;
+        crate::extra::broadcast_homework_changed(&app, data.homeworks.len(), None);
     }
     record_info(&app, "time-machine.restore", "已恢复时间机器快照", request_id);
     Ok(data)

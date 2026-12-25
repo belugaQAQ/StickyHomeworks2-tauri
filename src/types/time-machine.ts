@@ -10,7 +10,8 @@ export type SnapshotSource =
   | "uaf-import"
   | "legacy-import"
   | "vocabulary-update"
-  | "snapshot-restore";
+  | "snapshot-restore"
+  | "extra-plugin";
 
 export type SnapshotSummary = {
   id: string;

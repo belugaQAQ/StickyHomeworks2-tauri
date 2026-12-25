@@ -17,6 +17,7 @@ const SOURCE_LABELS: Record<SnapshotSource, string> = {
   "legacy-import": "旧版导入",
   "vocabulary-update": "修改词库",
   "snapshot-restore": "时间机器恢复",
+  "extra-plugin": "Extra 扩展修改",
 };
 
 export function snapshotSourceLabel(source: SnapshotSource): string {

@@ -185,3 +185,12 @@ export async function extraLogEvent(pluginId: string, level: string, message: st
   if (!isTauri()) return;
   await invoke("extra_log_event", { pluginId, level, message });
 }
+
+export async function extraBackendCall(pluginId: string, method: string, params?: unknown): Promise<unknown> {
+  if (!isTauri()) throw new Error("扩展后端仅可在 Tauri 应用中运行。");
+  return invoke<unknown>("extra_backend_call", {
+    pluginId,
+    method,
+    params: params === undefined ? null : params,
+  });
+}

@@ -365,6 +365,7 @@ pub fn run() {
             extra::extra_storage_get,
             extra::extra_storage_set,
             extra::extra_log_event,
+            extra::extra_backend_call,
         ])
         .build(tauri::generate_context!())
         .expect("error while building tauri application");

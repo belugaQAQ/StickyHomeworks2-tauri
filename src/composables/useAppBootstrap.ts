@@ -38,6 +38,7 @@ export function useAppBootstrap(options: AppBootstrapOptions) {
   let stopSentryEnabledWatch: (() => void) | undefined;
   let stopAppDataContextWatch: (() => void) | undefined;
   let stopMainNavigate: (() => void) | undefined;
+  let stopExtraAppDataChanged: (() => void) | undefined;
   let unlistenGlycoproteinWindowSettings: (() => void) | undefined;
   let showFallbackTimer: number | undefined;
   let disposed = false;
@@ -138,6 +139,15 @@ export function useAppBootstrap(options: AppBootstrapOptions) {
     } catch (error) {
       logWarn("navigation.listen.failure", error instanceof Error ? error.message : String(error));
     }
+    try {
+      stopExtraAppDataChanged = await listen("extra-app-data-changed", () => {
+        void options.load().catch((error) => {
+          logWarn("extra.app-data.reload.failure", error instanceof Error ? error.message : String(error));
+        });
+      });
+    } catch (error) {
+      logWarn("extra.app-data.listen.failure", error instanceof Error ? error.message : String(error));
+    }
   }
 
   async function start() {
@@ -217,6 +227,8 @@ export function useAppBootstrap(options: AppBootstrapOptions) {
     stopAppDataContextWatch = undefined;
     stopMainNavigate?.();
     stopMainNavigate = undefined;
+    stopExtraAppDataChanged?.();
+    stopExtraAppDataChanged = undefined;
     unlistenGlycoproteinWindowSettings?.();
     unlistenGlycoproteinWindowSettings = undefined;
   }

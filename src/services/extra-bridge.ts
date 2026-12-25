@@ -5,7 +5,7 @@ import {
   type ExtraSettingsSnapshot,
   type InstalledExtra,
 } from "../types/extra";
-import { extraLogEvent, extraStorageGet, extraStorageSet, resolveExtraOrigin } from "./extra";
+import { extraBackendCall, extraLogEvent, extraStorageGet, extraStorageSet, resolveExtraOrigin } from "./extra";
 
 export type ExtraRpcRequest = {
   channel: "sh2-extra-rpc";
@@ -94,6 +94,12 @@ export function attachExtraBridge(options: ExtraBridgeOptions): () => void {
           const message = typeof params.message === "string" ? params.message : String(params.message ?? "");
           await extraLogEvent(plugin.manifest.id, level, message);
           result = true;
+          break;
+        }
+        case "backend.call": {
+          const targetMethod = typeof params.method === "string" ? params.method : "";
+          if (!targetMethod) throw new Error("backend.call 缺少 method 参数");
+          result = await extraBackendCall(plugin.manifest.id, targetMethod, params.params);
           break;
         }
         default:
